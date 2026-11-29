@@ -957,11 +957,26 @@ tr.selected-row td{background:var(--blue-dim2)!important;}
     <div class="tab-panel" id="tabOrders">
       <div id="moSection" class="table-wrap">
         <div class="table-header">
-          <div class="table-count">🛒 შეკვეთა საიტიდან: <span id="moCount">0</span></div>
+          <div class="table-count">🛒 სამაგრის შეკვეთები: <span id="moCount">0</span></div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <input type="search" class="tb-input" id="moSearch" placeholder="🔍 სახელი, ტელეფონი, მისამართი…"
                    oninput="moSearchTyped()" onkeydown="if(event.key==='Enter'){clearTimeout(MO_T);loadMountOrders();}"
                    style="height:30px;width:240px">
+            <select class="tb-select mo-agent-only" id="moPeriod" onchange="loadMountOrders()" style="height:30px;display:none">
+              <option value="">მთელი დრო</option>
+              <option value="today">დღეს</option>
+              <option value="week">ეს კვირა</option>
+              <option value="month">ეს თვე</option>
+              <option value="prev">წინა თვე</option>
+            </select>
+            <select class="tb-select mo-agent-only" id="moSource" onchange="loadMountOrders()" style="height:30px;display:none">
+              <option value="">ყველა წყარო</option>
+              <option value="crm">📞 ოპერატორის გაფორმებული</option>
+              <option value="site">🌐 საიტიდან</option>
+            </select>
+            <select class="tb-select mo-agent-only" id="moAgent" onchange="loadMountOrders()" style="height:30px;display:none">
+              <option value="">ყველა ოპერატორი</option>
+            </select>
             <select class="tb-select" id="moFilter" onchange="loadMountOrders()" style="height:30px">
               <option value="open">მიმდინარე</option>
               <option value="">ყველა</option>
@@ -974,10 +989,11 @@ tr.selected-row td{background:var(--blue-dim2)!important;}
             <button class="btn btn-outline" onclick="loadMountOrders()" style="height:30px;padding:0 10px">↻</button>
           </div>
         </div>
+        <div id="moSummary" style="display:none;padding:10px 16px;border-bottom:1px solid var(--border)"></div>
         <div class="table-scroll">
           <table>
-            <thead><tr><th>#</th><th>როდის</th><th>სახელი</th><th>ტელეფონი</th><th>მისამართი</th><th>სამაგრი</th><th>სტატუსი</th><th>კომენტარი</th><th>ბოლოს შეცვალა</th></tr></thead>
-            <tbody id="moBody"><tr class="loading-row"><td colspan="9"><div class="dot-spin"><span></span><span></span><span></span></div></td></tr></tbody>
+            <thead><tr><th>#</th><th>როდის</th><th>სახელი</th><th>ტელეფონი</th><th>მისამართი</th><th>სამაგრი</th><th>ვის ეთვლება</th><th>სტატუსი</th><th>კომენტარი</th><th>ბოლოს შეცვალა</th></tr></thead>
+            <tbody id="moBody"><tr class="loading-row"><td colspan="10"><div class="dot-spin"><span></span><span></span><span></span></div></td></tr></tbody>
           </table>
         </div>
       </div>
@@ -1395,6 +1411,30 @@ tr.selected-row td{background:var(--blue-dim2)!important;}
           <div class="d-field"><label class="d-label">როდის მოიტანს</label><input type="date" class="d-input" id="dMountDue"></div>
         </div>
         <div class="d-grid full"><div class="d-field"><label class="d-label">კომენტარი</label><input type="text" class="d-input" id="dMountNote" placeholder="მაგ. ხვალ ოფისში მოიტანს"></div></div>
+      </div>
+      <!-- საკურიერო: ოპერატორი ზარზე სამაგრს ყიდის → შეკვეთა „სამაგრის შეკვეთების" ჩანართში
+           მისი სახელით ჩადის. ლიდის სტატუსს არ ეხება — ბონუსის დათვლა შეკვეთებიდანაა. -->
+      <div id="dOrderSection" style="display:none">
+        <div class="d-section-title" style="margin-top:14px">📦 სამაგრის შეკვეთა (კურიერით)</div>
+        <div id="dOrderList" style="font-size:12.5px;color:var(--text-mid);margin:4px 0 8px"></div>
+        <button type="button" class="btn btn-outline" id="dOrderOpenBtn" onclick="leadOrderForm(true)" style="height:30px;font-size:12px;padding:0 12px">+ შეკვეთის გაფორმება</button>
+        <div id="dOrderForm" style="display:none">
+          <div class="d-grid">
+            <div class="d-field"><label class="d-label">სამაგრი</label>
+              <select class="d-select" id="dOrderModel" onchange="leadOrderPrice()">
+                <option value="standard">სტანდარტული</option>
+                <option value="ulanzi">Ulanzi</option>
+              </select>
+            </div>
+            <div class="d-field"><label class="d-label">ფასი (₾)</label><input type="number" class="d-input" id="dOrderPrice" min="0" step="1"></div>
+          </div>
+          <div class="d-grid full"><div class="d-field"><label class="d-label">მისამართი</label><input type="text" class="d-input" id="dOrderAddress" placeholder="ქალაქი, ქუჩა, სახლი, ბინა"></div></div>
+          <div class="d-grid full"><div class="d-field"><label class="d-label">კომენტარი კურიერისთვის</label><input type="text" class="d-input" id="dOrderNote" placeholder="მაგ. 14:00-ის შემდეგ, დარეკოს ჯერ"></div></div>
+          <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">
+            <button type="button" class="btn btn-outline" onclick="leadOrderForm(false)" style="height:32px;font-size:12px">გაუქმება</button>
+            <button type="button" class="btn btn-primary" id="dOrderSave" onclick="leadOrderSave()" style="height:32px;font-size:12px">📦 შეკვეთის შენახვა</button>
+          </div>
+        </div>
       </div>
       <div class="history-section" id="leadCallsWrap" style="display:none">
         <div class="d-section-title" style="margin-top:8px">ზარები</div>
@@ -1891,14 +1931,49 @@ async function probeMount() {
   return MOUNT_READY;
 }
 
-// ─── საიტიდან შემოსული შეკვეთები (mount_orders) ───────────────────────────
-// ეს ცხრილს synexia.ge-ის ფორმა ავსებს. ლიდებთან კავშირი არ აქვს — ადამიანი
-// შეიძლება ჩვენს ბაზაში საერთოდ არ იყოს, ამიტომ ცალკე სიად ჩანს.
+// ─── სამაგრის შეკვეთები (mount_orders) ──────────────────────────────────
+// ორი გზით ივსება: synexia.ge-ის ფორმა (source=site) და ოპერატორი ლიდის
+// ბარათიდან, როცა ზარზე სამაგრს გაყიდის (source=crm). agent = ვის ეთვლება
+// შეკვეთა ბონუსისთვის (49-ე SQL): ოპერატორის გაფორმებულზე — ვინც გააფორმა,
+// საიტისაზე — ვინც პირველმა გადაიყვანა „ახალიდან".
 const MO_LABEL = { new: "🆕 ახალი", called: "📞 დავურეკე", sent: "📦 გაიგზავნა",
                    delivered: "✅ ჩაბარდა", cancelled: "✖ გაუქმდა" };
 const MO_OPEN  = "(new,called,sent)";   // „მიმდინარე" — რაც ჯერ არ დასრულებულა
 const MO_ROWS  = new Map();
 let MO_READY = null, MO_NEW = 0;
+
+// agent/source სვეტები 49-ე SQL-ით ემატება — მანამდე ჩანართი ძველებურად მუშაობს
+let MO_AGENT_READY = null;
+async function probeOrderAgent() {
+  if (MO_AGENT_READY !== null) return MO_AGENT_READY;
+  try {
+    const r = await fetch(`${SB_URL}/rest/v1/mount_orders?select=agent,source,lead_id&limit=1`,
+      { headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` } });
+    MO_AGENT_READY = r.ok;
+  } catch (e) { MO_AGENT_READY = false; }
+  return MO_AGENT_READY;
+}
+
+// პერიოდი თბილისის დროით (+04:00) — „დღეს" შუაღამიდან ითვლება, არა UTC-დან
+function moPeriodRange(p) {
+  if (!p) return null;
+  const t = geToday(), d = new Date(t + "T00:00:00Z");
+  let from = t, to = null;
+  if (p === "week")  { d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7); from = d.toISOString().slice(0, 10); }
+  if (p === "month") from = t.slice(0, 8) + "01";
+  if (p === "prev")  { from = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1)).toISOString().slice(0, 10);
+                       to = t.slice(0, 8) + "01"; }
+  return { from: from + "T00:00:00+04:00", to: to && to + "T00:00:00+04:00" };
+}
+// პერიოდი და წყარო — სიასაც და შეჯამებასაც ერთნაირად ეხება
+function moScope() {
+  let p = "";
+  const r = moPeriodRange(document.getElementById("moPeriod")?.value);
+  if (r) { p += `&created_at=gte.${encodeURIComponent(r.from)}`; if (r.to) p += `&created_at=lt.${encodeURIComponent(r.to)}`; }
+  const s = document.getElementById("moSource")?.value;
+  if (s) p += `&source=eq.${encodeURIComponent(s)}`;
+  return p;
+}
 
 async function probeMountOrders() {
   if (MO_READY !== null) return MO_READY;
@@ -1939,16 +2014,25 @@ async function loadMountOrders() {
   if (!(await probeMountOrders())) {
     document.getElementById("moCount").textContent = 0;
     document.getElementById("moBody").innerHTML =
-      `<tr><td colspan="9" style="text-align:center;color:var(--danger);padding:22px">⚠ შეკვეთების ცხრილი ბაზიდან ვერ წაიკითხა</td></tr>`;
+      `<tr><td colspan="10" style="text-align:center;color:var(--danger);padding:22px">⚠ შეკვეთების ცხრილი ბაზიდან ვერ წაიკითხა</td></tr>`;
     return;
   }
+  const ag = await probeOrderAgent();
+  document.querySelectorAll(".mo-agent-only").forEach(e => e.style.display = ag ? "" : "none");
 
   const f = document.getElementById("moFilter").value;
   const q = moQuery();
-  let p = "select=id,name,phone,address,status,note,handled_by,created_at,model,price&order=created_at.desc&limit=100";
+  let p = `select=id,name,phone,address,status,note,handled_by,created_at,model,price${ag ? ",agent,source,lead_id" : ""}&order=created_at.desc&limit=100`;
   if (q)                p += `&or=${encodeURIComponent(q)}`;   // ძებნა ყველა სტატუსში — დასრულებულიც რომ იპოვოს
   else if (f === "open") p += `&status=in.${MO_OPEN}`;
   else if (f)           p += `&status=eq.${encodeURIComponent(f)}`;
+  if (ag) {
+    p += moScope();
+    const a = document.getElementById("moAgent").value;
+    if (a === "__none") p += "&agent=is.null";
+    else if (a)         p += `&agent=eq.${encodeURIComponent(a)}`;
+    moSummary();
+  }
 
   const { data, count } = await sbGet("mount_orders", p);
   MO_ROWS.clear();
@@ -1956,8 +2040,66 @@ async function loadMountOrders() {
   document.getElementById("moCount").textContent = count || 0;
   document.getElementById("moBody").innerHTML = (data && data.length)
     ? data.map(moRow).join("")
-    : `<tr><td colspan="9" style="text-align:center;color:var(--text-dim);padding:22px">${q ? "ვერაფერი მოიძებნა" : "შეკვეთა არ მოსულა"}</td></tr>`;
+    : `<tr><td colspan="10" style="text-align:center;color:var(--text-dim);padding:22px">${q ? "ვერაფერი მოიძებნა" : "შეკვეთა არ არის"}</td></tr>`;
   ordersBadge();
+}
+
+// ვის რამდენი შეკვეთა აქვს არჩეულ პერიოდში — ბონუსის დასათვლელად.
+// სტატუსის ფილტრი აქ არ მოქმედებს: ყველა სტატუსი ცალ-ცალკე სვეტადაა.
+let MO_SUM_SEQ = 0;
+async function moSummary() {
+  const box = document.getElementById("moSummary");
+  const seq = ++MO_SUM_SEQ;
+  const rows = await sbGetAll("mount_orders", `select=agent,status,source${moScope()}&order=id`);
+  if (seq !== MO_SUM_SEQ) return;   // ფილტრი უკვე შეიცვალა — ძველი პასუხი არ დავწეროთ
+
+  const by = new Map();
+  for (const o of rows) {
+    const k = o.agent || "";
+    const s = by.get(k) || { all: 0, crm: 0, site: 0, delivered: 0, open: 0, cancelled: 0 };
+    s.all++; s[o.source === "crm" ? "crm" : "site"]++;
+    if (o.status === "delivered") s.delivered++;
+    else if (o.status === "cancelled") s.cancelled++;
+    else s.open++;
+    by.set(k, s);
+  }
+
+  // ოპერატორების სია ფილტრისთვის — არჩეული ოპერატორი არ უნდა გაქრეს, თუნდაც ამ პერიოდში არაფერი ჰქონდეს
+  const sel = document.getElementById("moAgent"), cur = sel.value;
+  const names = [...by.keys()].filter(Boolean).sort((a, b) => a.localeCompare(b, "ka"));
+  if (cur && cur !== "__none" && !names.includes(cur)) names.push(cur);
+  sel.innerHTML = `<option value="">ყველა ოპერატორი</option>`
+    + names.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join("")
+    + `<option value="__none">— ჯერ არავის —</option>`;
+  sel.value = cur;
+
+  if (!rows.length) { box.style.display = ""; box.innerHTML = `<div style="color:var(--text-dim);font-size:12.5px">ამ პერიოდში შეკვეთა არ არის</div>`; return; }
+  const list = [...by.entries()].sort((a, b) => (!a[0]) - (!b[0]) || b[1].delivered - a[1].delivered || b[1].all - a[1].all);
+  const per = document.getElementById("moPeriod");
+  const n = v => v ? v : `<span style="color:var(--text-dim)">—</span>`;
+  const th = `style="text-align:right;padding:4px 10px;font-weight:600;color:var(--text-mid);white-space:nowrap"`;
+  const td = `style="text-align:right;padding:4px 10px"`;
+  box.style.display = "";
+  box.innerHTML = `
+    <div style="font-size:12.5px;font-weight:700;margin-bottom:6px">👩‍💼 ვის რამდენი შეკვეთა აქვს — ${esc(per.options[per.selectedIndex].text)}</div>
+    <div style="overflow-x:auto"><table style="font-size:12.5px;border-collapse:collapse;min-width:520px">
+      <thead><tr><th style="text-align:left;padding:4px 10px;font-weight:600;color:var(--text-mid)">ოპერატორი</th>
+        <th ${th}>სულ</th><th ${th} title="ოპერატორმა ზარზე თვითონ გააფორმა">📞 თვითონ</th><th ${th} title="საიტზე შეუკვეთეს, ოპერატორმა დაამუშავა">🌐 საიტიდან</th>
+        <th ${th}>✅ ჩაბარდა</th><th ${th}>⏳ მიმდინარე</th><th ${th}>✖ გაუქმდა</th></tr></thead>
+      <tbody>${list.map(([k, s]) => `
+        <tr style="cursor:pointer;border-top:1px solid var(--border)" title="მხოლოდ ამის შეკვეთები"
+            onclick="moPickAgent(${esc(JSON.stringify(k || "__none"))})">
+          <td style="padding:4px 10px;font-weight:600">${k ? esc(k) : '<span style="color:var(--text-dim);font-weight:400">— ჯერ არავის (ახალი) —</span>'}</td>
+          <td ${td}><b>${s.all}</b></td><td ${td}>${n(s.crm)}</td><td ${td}>${n(s.site)}</td>
+          <td ${td}><b style="color:#34d399">${n(s.delivered)}</b></td><td ${td}>${n(s.open)}</td><td ${td}>${n(s.cancelled)}</td>
+        </tr>`).join("")}</tbody>
+    </table></div>`;
+}
+function moPickAgent(k) {
+  const sel = document.getElementById("moAgent");
+  sel.value = sel.value === k ? "" : k;   // მეორედ დაჭერა ფილტრს ხსნის
+  document.getElementById("moFilter").value = "";   // ოპერატორის ყველა შეკვეთა, დასრულებულიც
+  loadMountOrders();
 }
 
 // ფასი ყოველთვის შეკვეთიდან იკითხება, არა აქაურ სიიდან — ტარიფის შეცვლის
@@ -1981,6 +2123,7 @@ function moRow(o, i) {
     <td class="td-phone">${formatPhone(o.phone)}${copyBtn(o.phone)}</td>
     <td style="font-size:12.5px;color:var(--text-mid);max-width:260px">${esc(o.address)}</td>
     <td style="white-space:nowrap">${moModel(o)}</td>
+    <td class="mo-agent" style="font-size:12.5px;white-space:nowrap">${moAgentCell(o)}</td>
     <td><select class="mt-in" onchange="moSave('${id}','status',this.value,this)">
       ${opt("new")}${opt("called")}${opt("sent")}${opt("delivered")}${opt("cancelled")}</select></td>
     <td><input type="text" class="mt-in mt-note" value="${esc(o.note || "")}" placeholder="კომენტარი…"
@@ -2000,13 +2143,107 @@ async function moSave(id, field, value, el) {
   if (ok) setTimeout(() => el.classList.remove("ok"), 1200);
   if (!ok) return;
 
-  Object.assign(row, body); MO_ROWS.set(id, row);
+  Object.assign(row, body);
+  // ბაზის ტრიგერი იგივეს აკეთებს: პირველი, ვინც „ახალიდან" გადაიყვანა, იმას ეთვლება
+  if (MO_AGENT_READY && !row.agent && row.status !== "new") row.agent = body.handled_by;
+  MO_ROWS.set(id, row);
   const tr = el.closest("tr");
   if (tr) {
     tr.style.background = row.status === "new" ? "rgba(220,38,38,.05)" : "";
     const by = tr.querySelector(".mt-by");
     if (by) by.textContent = body.handled_by || "";
+    const ag = tr.querySelector(".mo-agent");
+    if (ag) ag.innerHTML = moAgentCell(row);
   }
+  ordersBadge();
+  if (MO_AGENT_READY && field === "status") moSummary();
+}
+
+function moAgentCell(o) {
+  if (!MO_AGENT_READY) return `<span style="color:var(--text-dim)">—</span>`;
+  const src = o.source === "crm"
+    ? `<span title="ოპერატორმა ზარზე გააფორმა">📞</span>`
+    : `<span title="საიტიდან შემოვიდა">🌐</span>`;
+  return `${src} ${o.agent ? esc(o.agent) : '<span style="color:var(--text-dim)">—</span>'}`;
+}
+
+// ─── ლიდის ბარათი: საკურიერო შეკვეთის გაფორმება ─────────────────────────
+// ფასები საიტისაა (synexia.ge → index.html → MOUNTS) — იქ თუ შეიცვალა, აქაც შეცვალე.
+// ოპერატორს ფასის ხელით შეცვლა შეუძლია (მაგ. ფასდაკლება).
+const MO_PRICE = { standard: 15, ulanzi: 29 };
+
+async function loadLeadOrders(l) {
+  const sec = document.getElementById("dOrderSection");
+  leadOrderForm(false);
+  document.getElementById("dOrderList").innerHTML = "";
+  if (!SESSION || SESSION.role === "influencer" || !(await probeOrderAgent())) { sec.style.display = "none"; return; }
+  if (currentId !== l.id) return;
+  sec.style.display = "";
+
+  // ამ ლიდის შეკვეთები — lead_id-ით ან ნომრით (საიტის ძველ შეკვეთებს lead_id არ აქვს)
+  const or = [`lead_id.eq."${String(l.id).replace(/"/g, "")}"`];
+  const d = String(l.phone || "").replace(/\D/g, "").slice(-9);
+  if (d.length === 9) or.push(`phone.ilike."*${d}*"`);
+  const { data } = await sbGet("mount_orders",
+    `select=id,status,model,price,agent,source,created_at&or=${encodeURIComponent("(" + or.join(",") + ")")}&order=created_at.desc&limit=10`);
+  if (currentId !== l.id) return;
+  document.getElementById("dOrderList").innerHTML = data.length
+    ? `<div style="margin-bottom:4px;color:var(--warning,#f59e0b);font-weight:600">⚠ ამ ადამიანს უკვე აქვს შეკვეთა — ხელახლა ნუ გააფორმებ, თუ ახალს არ ითხოვს:</div>`
+      + data.map(o => `<div>• ${esc(fmtTime(o.created_at))} — ${esc(MO_MODEL[o.model] || o.model || "—")}${o.price != null ? " " + esc(String(o.price)) + "₾" : ""}
+          — ${MO_LABEL[o.status] || esc(o.status)} — ${moAgentCell(o)}</div>`).join("")
+    : "";
+}
+
+function leadOrderForm(open) {
+  document.getElementById("dOrderForm").style.display = open ? "" : "none";
+  document.getElementById("dOrderOpenBtn").style.display = open ? "none" : "";
+  if (!open) return;
+  const l = currentLead || {};
+  document.getElementById("dOrderModel").value = "standard";
+  leadOrderPrice();
+  const city = document.getElementById("dCity").value || l.city || "";
+  document.getElementById("dOrderAddress").value = city ? city + ", " : "";
+  document.getElementById("dOrderNote").value = "";
+  document.getElementById("dOrderAddress").focus();
+}
+function leadOrderPrice() {
+  document.getElementById("dOrderPrice").value = MO_PRICE[document.getElementById("dOrderModel").value] ?? "";
+}
+
+async function leadOrderSave() {
+  const l = currentLead, forId = currentId;
+  if (!l || !forId) return;
+  const model   = document.getElementById("dOrderModel").value;
+  const priceS  = document.getElementById("dOrderPrice").value.trim();
+  const price   = Number(priceS);
+  const address = document.getElementById("dOrderAddress").value.trim();
+  const note    = document.getElementById("dOrderNote").value.trim();
+  if (address.replace(/[\s,]/g, "").length < 5) { alert("მისამართი ჩაწერე სრულად — კურიერს სჭირდება."); return; }
+  if (priceS === "" || !(price >= 0)) { alert("ფასი ჩაწერე."); return; }
+  if (!l.phone) { alert("ლიდს ტელეფონი არ აქვს — შეკვეთას ვერ გავაფორმებ."); return; }
+
+  const me  = SESSION.display_name || SESSION.username;
+  const btn = document.getElementById("dOrderSave");
+  btn.disabled = true;
+  const ok = await sbPost("mount_orders", {
+    name: document.getElementById("dName").value.trim() || l.name || "",
+    phone: l.phone, address, model, price, note: note || null,
+    status: "called", source: "crm", agent: me, handled_by: me, lead_id: l.id,
+  });
+  btn.disabled = false;
+  if (!ok) { alert("შეკვეთა ვერ შეინახა — სცადე თავიდან. თუ ისევ არ გამოვიდა, მომწერე."); return; }
+
+  // ისტორიაში ჩანდეს, რომ შეკვეთა ამ ოპერატორმა გააფორმა
+  const detail = `📦 სამაგრის შეკვეთა კურიერით: ${MO_MODEL[model] || model} ${price}₾ — ${address}${note ? " (" + note + ")" : ""}`;
+  await sbPost("activity_log", { timestamp: nowStr(), username: SESSION.username, display_name: SESSION.display_name,
+                                 action: "კომენტარი", lead_id: forId, detail });
+  if (currentId !== forId) return;
+  await loadLeadOrders(l);
+  if (currentId === forId)
+    document.getElementById("dOrderList").insertAdjacentHTML("afterbegin",
+      `<div style="color:#34d399;font-weight:700;margin-bottom:4px">✓ შეკვეთა გაფორმდა — „სამაგრის შეკვეთებში" ჩავიდა შენი სახელით</div>`);
+  const { data: hist } = await sbGet("activity_log", `lead_id=eq.${encodeURIComponent(forId)}&order=created_at.desc&limit=50&select=*`);
+  if (currentId === forId) renderHistory(hist);
   ordersBadge();
 }
 
@@ -3118,7 +3355,8 @@ async function openModal(id) {
     document.getElementById("dMountDue").value    = l.mount_due||"";
     document.getElementById("dMountNote").value   = l.mount_note||"";
     document.getElementById("dMountSection").style.display = MOUNT_READY ? "" : "none";
-    document.getElementById("dNote").value        = l.note||"";
+    loadLeadOrders(l);   // ცალკე იტვირთება — ბარათის გახსნას არ აყოვნებს
+    document.getElementById("dNote").value       = l.note||"";
     // საიტი რეკლამის კამპანიას/რეკლამას წერს: „facebook | კამპანია | ადსეტი | რეკლამა"
     document.getElementById("dSource").textContent = l.source || "";
     document.getElementById("dSourceWrap").style.display = l.source ? "" : "none";
