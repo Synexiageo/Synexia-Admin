@@ -4735,6 +4735,10 @@ function renewalsFiltered() {
 const RENEW_COLS = [
   { h:"#",                   cell:(n,i) => `<td class="td-date">${i+1}</td>` },
   { h:"განახლების თარიღი",   cell:n => `<td class="td-date">${esc(String(n.created_at||"").substring(0,10))}</td>` },
+  // Minute-ის „ახალი ექაუნთიც" აქ ჩადის (50-ე SQL)
+  { h:"პროგრამა",            cell:n => `<td>${n.program === "minute"
+        ? `<span style="background:#fef3c7;color:#92400e;border-radius:6px;padding:2px 8px;font-size:11.5px;font-weight:700">Minute</span>`
+        : `<span style="background:#e2e8f0;color:#334155;border-radius:6px;padding:2px 8px;font-size:11.5px;font-weight:700">Shift</span>`}</td>` },
   { h:"სახელი გვარი",        cell:n => `<td class="td-name">${n.first_name ? esc(n.first_name + " " + (n.last_name||"")) : DIM}</td>` },
   { h:"ტელეფონი",            cell:n => `<td class="td-phone">${n.phone ? formatPhone(n.phone) + copyBtn(n.phone) : DIM}</td>` },
   { h:"პირადი ნომერი",       cell:n => `<td>${esc(n.personal_id||"")}</td>` },

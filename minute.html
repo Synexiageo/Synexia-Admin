@@ -175,6 +175,21 @@ button:disabled{opacity:.55; cursor:default; box-shadow:none;}
   padding:13px 26px; font-size:15px; margin-top:8px;}
 .again:hover{background:var(--field); color:var(--ink);}
 
+/* პირველი ეკრანი — არჩევანი (შიფტის ანკეტის მსგავსად) */
+.choice{display:flex; flex-direction:column; gap:14px; margin-top:22px;}
+.choice button{margin:0; display:flex; flex-direction:column; align-items:flex-start; gap:4px;
+  text-align:left; padding:22px 22px;}
+.choice button .t{font-size:19px; font-weight:700;}
+.choice button .s{font-size:14px; font-weight:500; opacity:.85;}
+.choice button.alt{background:var(--field); color:var(--ink); border:1.5px solid var(--line); box-shadow:none;}
+.choice button.alt:hover{background:var(--field-on); border-color:var(--line-on);}
+.back{margin:0 0 4px; align-self:flex-start; background:none; box-shadow:none; color:var(--ink-2);
+  padding:6px 2px; font-size:14.5px; font-weight:600;}
+.back:hover{background:none; color:var(--ink);}
+.note{background:rgba(245,165,36,.1); border:1px solid rgba(245,165,36,.32); color:#FCD34D;
+  border-radius:12px; padding:13px 15px; font-size:14px; line-height:1.5;}
+.note a{color:#FDE68A; font-weight:700; cursor:pointer; text-decoration:underline;}
+
 @media (prefers-reduced-motion:reduce){ *{animation:none!important; transition:none!important;} }
 </style>
 </head>
@@ -186,7 +201,25 @@ button:disabled{opacity:.55; cursor:default; box-shadow:none;}
     <span class="brand-name">Synexia</span>
   </div>
 
-  <div id="formWrap">
+  <div id="choiceWrap">
+    <div class="head">
+      <h1>ანკეტები minute</h1>
+      <p>აირჩიეთ, რა გსურთ</p>
+    </div>
+    <div class="choice">
+      <button type="button" onclick="goTo('new')">
+        <span class="t">1. რეგისტრაცია</span>
+        <span class="s">პირველად რეგისტრირდებით Minute-ზე</span>
+      </button>
+      <button type="button" class="alt" onclick="goTo('acct')">
+        <span class="t">2. ახალი ექაუნთის დამატება</span>
+        <span class="s">უკვე რეგისტრირებული ხართ და აპლიკაციაში ახალი ექაუნთი გახსენით</span>
+      </button>
+    </div>
+  </div>
+
+  <div id="formWrap" style="display:none">
+    <button type="button" class="back" onclick="goTo('choice')">← უკან</button>
     <div class="head">
       <h1>ანკეტები minute</h1>
       <p>შეავსეთ მონაცემები — ანაზღაურება ამ ანგარიშზე ჩაირიცხება</p>
@@ -300,6 +333,49 @@ button:disabled{opacity:.55; cursor:default; box-shadow:none;}
 
       <div class="msg" id="msg"></div>
       <button id="btn" onclick="submitForm()">გაგზავნა</button>
+    </form>
+  </div>
+
+  <!-- ახალი ექაუნთი: ძველ ანკეტას პირადი ნომრით და ანგარიშით ვპოულობთ (50-ე SQL) -->
+  <div id="acctWrap" style="display:none">
+    <button type="button" class="back" onclick="goTo('choice')">← უკან</button>
+    <div class="head">
+      <h1>ახალი ექაუნთის დამატება</h1>
+      <p>მხოლოდ მათთვის, ვინც Minute-ზე უკვე დარეგისტრირებულია</p>
+    </div>
+
+    <form onsubmit="return false" autocomplete="off" style="margin-top:20px">
+      <div class="note">
+        ჯერ არ ხართ რეგისტრირებული? ეს გვერდი თქვენთვის არ არის —
+        <a onclick="goTo('new')">დაბრუნდით რეგისტრაციაზე</a>.
+      </div>
+
+      <div class="f">
+        <label for="aPid">პირადი ნომერი<span class="req">*</span></label>
+        <input type="text" id="aPid" inputmode="numeric" maxlength="11" placeholder="01001000000" autocomplete="off">
+        <span class="hint">იმის პირადი ნომერი, ვისზეც ანაზღაურება ირიცხება — როგორც პირველ ანკეტაში</span>
+      </div>
+
+      <div class="f">
+        <label for="aAcc">საბანკო ანგარიშის ნომერი<span class="req">*</span></label>
+        <input type="text" id="aAcc" maxlength="22" placeholder="GE00XX0000000000000000" autocomplete="off" autocapitalize="characters" spellcheck="false">
+        <span class="hint">ის ანგარიში, რომელზეც ახლა გერიცხებათ თანხა — 22 სიმბოლო</span>
+      </div>
+
+      <div class="f">
+        <label for="aUname">ახალი ექაუნთის მომხმარებლის სახელი<span class="req">*</span></label>
+        <input type="text" id="aUname" placeholder="giorgi_m" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <span class="hint">ის იუზერნეიმი, რომლითაც ახალი ექაუნთი გახსენით — ლათინური ასოებით</span>
+      </div>
+
+      <div class="f">
+        <label for="aEmail">ახალი ექაუნთის ელ-ფოსტა<span class="req">*</span></label>
+        <input type="email" id="aEmail" placeholder="name@example.com" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <span class="hint">ზუსტად ის მეილი, რომლითაც ახალ ექაუნთზე შედიხართ</span>
+      </div>
+
+      <div class="msg" id="aMsg"></div>
+      <button id="aBtn" onclick="submitAddAccount()">გაგზავნა</button>
     </form>
   </div>
 
@@ -755,10 +831,104 @@ function resetForm() {
   clearMsg();
   $("btn").disabled = false;
   $("btn").textContent = "გაგზავნა";
-  $("done").classList.remove("show");
-  $("formWrap").style.display = "";
-  $("fname").focus();
+  ["aPid","aAcc","aUname","aEmail"].forEach(id => { $(id).value = ""; $(id).classList.remove("bad"); });
+  $("aMsg").className = "msg";
+  $("aBtn").disabled = false;
+  $("aBtn").textContent = "გაგზავნა";
+  // ტაბლეტზე შემდეგი ადამიანი ისევ არჩევანიდან იწყებს
+  goTo("choice");
 }
+
+// ── გვერდები: არჩევანი / რეგისტრაცია / ახალი ექაუნთი ─────────
+function goTo(page) {
+  $("choiceWrap").style.display = page === "choice" ? "" : "none";
+  $("formWrap").style.display   = page === "new"    ? "" : "none";
+  $("acctWrap").style.display   = page === "acct"   ? "" : "none";
+  $("done").classList.remove("show");
+  window.scrollTo(0, 0);
+  if (page === "new")  $("fname").focus();
+  if (page === "acct") $("aPid").focus();
+}
+
+// ── ახალი ექაუნთის დამატება ─────────────────────────────────
+// ძველ ანკეტას არ ვცვლით: ბაზა პირადი ნომრით და ანგარიშით პოულობს,
+// ახალ იუზერნეიმს ანკეტის სიას ამატებს და ჩანაწერს ცალკე ინახავს
+// (CRM → ანკეტები → განახლებები).
+function acctMsg(kind, html) {
+  const m = $("aMsg");
+  m.className = "msg show " + kind;
+  m.innerHTML = html;
+}
+
+async function submitAddAccount() {
+  const ids = ["aPid","aAcc","aUname","aEmail"];
+  $("aMsg").className = "msg";
+  ids.forEach(id => $(id).classList.remove("bad"));
+  const pid   = $("aPid").value.replace(/\D/g, "");
+  const acc   = $("aAcc").value.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  const uname = $("aUname").value.trim();
+  const email = $("aEmail").value.trim().toLowerCase();
+
+  const bad = (id, text) => { $(id).classList.add("bad"); $(id).focus(); acctMsg("err", htmlEsc(text)); };
+  const empty = ids.filter(id => !$(id).value.trim());
+  if (empty.length) {
+    empty.forEach(id => $(id).classList.add("bad"));
+    $(empty[0]).focus();
+    return acctMsg("err", "შეავსეთ ვარსკვლავით მონიშნული ველები");
+  }
+  if (pid.length !== 11) return bad("aPid", `პირადი ნომერი უნდა იყოს 11 ციფრი — თქვენ ${pid.length} შეიყვანეთ`);
+  if (acc.length !== 22) return bad("aAcc", `საბანკო ანგარიში უნდა იყოს 22 სიმბოლო — თქვენ ${acc.length} შეიყვანეთ`);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return bad("aEmail", "ელ-ფოსტა არასწორია — შეამოწმეთ მისამართი");
+  $("aPid").value = pid;
+  $("aAcc").value = acc;
+
+  const btn = $("aBtn");
+  btn.disabled = true;
+  btn.textContent = "იგზავნება...";
+  try {
+    const res = await fetch(SB_URL + "/rest/v1/rpc/minute_add_account", {
+      method: "POST",
+      headers: { "apikey": SB_KEY, "Authorization": "Bearer " + SB_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ p_personal_id: pid, p_account: acc, p_username: uname, p_email: email })
+    });
+    if (!res.ok) throw new Error(await res.text());
+    const out = await res.json();
+
+    if (!out || out.ok === false) {
+      btn.disabled = false; btn.textContent = "გაგზავნა";
+      const reason = out && out.reason;
+      if (reason === "account_mismatch") {
+        $("aAcc").classList.add("bad"); $("aAcc").focus();
+        return acctMsg("warn", "ანგარიშის ნომერი არ ემთხვევა თქვენს ანკეტაში ჩაწერილს. "
+          + "შეამოწმეთ — ის ანგარიში უნდა ჩაწეროთ, რომელზეც ახლა გერიცხებათ თანხა. "
+          + "ანგარიში თუ შეიცვალა, მიმართეთ ოპერატორს.");
+      }
+      if (reason === "not_found") {
+        $("aPid").classList.add("bad"); $("aPid").focus();
+        return acctMsg("warn", "ამ პირადი ნომრით Minute-ზე რეგისტრაცია ვერ მოიძებნა. თუ ჯერ არ ხართ რეგისტრირებული — " +
+          '<a onclick="goTo(\'new\')" style="color:#FDE68A;font-weight:700;text-decoration:underline;cursor:pointer">დაბრუნდით რეგისტრაციაზე</a>.');
+      }
+      return acctMsg("err", "მონაცემები არასწორია. შეამოწმეთ და სცადეთ ხელახლა.");
+    }
+
+    $("doneText").textContent = "მადლობა! ახალი ექაუნთი დაემატა — მისი საათებიც იმავე ანგარიშზე ჩაირიცხება.";
+    $("acctWrap").style.display = "none";
+    $("done").classList.add("show");
+    window.scrollTo(0, 0);
+  } catch (e) {
+    btn.disabled = false; btn.textContent = "გაგზავნა";
+    acctMsg("err", "დაფიქსირდა შეცდომა. სცადეთ ხელახლა ან მიმართეთ ოპერატორს.");
+  }
+}
+
+$("aPid").addEventListener("input", e => {
+  const clean = e.target.value.replace(/\D/g, "");
+  if (clean !== e.target.value) e.target.value = clean;
+});
+$("aAcc").addEventListener("input", e => {
+  const clean = e.target.value.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  if (clean !== e.target.value) e.target.value = clean;
+});
 
 // მხოლოდ ციფრები — ტელეფონსა და პირად ნომერში
 $("acc").addEventListener("input", e => {
