@@ -3146,7 +3146,10 @@ async function openModal(id) {
 
     loadLeadCalls(id);
     // load history
-    const { data: hist } = await sbGet("activity_log", `lead_id=eq.${id}&order=created_at.desc&limit=50&select=*`);
+    // ბარათი შეიძლება უკვე სხვა ლიდზე იყოს გადართული (სიაში სწრაფად გადასვლისას).
+    // გვიან მოსული პასუხი ახალი ლიდის კომენტარებს „კომენტარი ჯერ არ არის"-ით გადაეწერებოდა.
+    const { data: hist } = await sbGet("activity_log", `lead_id=eq.${encodeURIComponent(id)}&order=created_at.desc&limit=50&select=*`);
+    if (currentId !== id) return;
     renderHistory(hist);
   } catch(e) { alert("შეცდომა: "+e.message); }
 }
@@ -3409,7 +3412,9 @@ async function addComment() {
   try {
     await sbPost("activity_log", { timestamp: nowStr(), username: SESSION.username, display_name: SESSION.display_name, action: "კომენტარი", lead_id: currentId, detail: text });
     document.getElementById("commentInput").value = "";
-    const { data: hist } = await sbGet("activity_log", `lead_id=eq.${currentId}&order=created_at.desc&limit=50&select=*`);
+    const forId = currentId;
+    const { data: hist } = await sbGet("activity_log", `lead_id=eq.${encodeURIComponent(forId)}&order=created_at.desc&limit=50&select=*`);
+    if (currentId !== forId) return;
     renderHistory(hist);
   } catch(err) { alert("შეცდომა: "+err.message); }
   finally { btn.disabled = false; btn.textContent = "+ კომენტარი"; }
