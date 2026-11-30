@@ -83,14 +83,6 @@ form{display:flex; flex-direction:column; gap:15px;}
 @media(max-width:420px){ .seg.rates button{font-size:12.5px; padding:11px 2px;} }
 #tierWrap.bad .seg{border-color:var(--err);}
 #tierWrap.bad .hint{color:var(--err);}
-.uname-row{display:flex; gap:8px; align-items:stretch; margin-bottom:8px;}
-.uname-row:last-child{margin-bottom:0;}
-.uname-row input{flex:1;}
-.uname-del{
-  margin:0; box-shadow:none; flex:none; width:44px; padding:0; align-self:stretch;
-  background:transparent; border:1.5px solid var(--line); color:var(--muted); font-size:19px; font-weight:400;
-}
-.uname-del:hover{background:rgba(239,68,68,.12); border-color:rgba(239,68,68,.45); color:#FCA5A5;}
 .add-more{
   margin:9px 0 0; box-shadow:none; background:transparent; color:var(--accent-2);
   border:1.5px dashed var(--line); padding:10px; font-size:13.5px; font-weight:600; width:100%;
@@ -289,13 +281,6 @@ button:disabled{opacity:.55; cursor:default; box-shadow:none;}
       </div>
 
       <div class="f">
-        <label id="unameLabel">მომხმარებლის სახელი<span class="req">*</span></label>
-        <div id="unameList"></div>
-        <button type="button" id="unameAdd" class="add-more" onclick="addUsername()" style="display:none">+ კიდევ ერთი იუზერნეიმი</button>
-        <span class="hint" id="unameHint">ის იუზერნეიმი, რომლითაც აპლიკაციაში დარეგისტრირდებით — ლათინური ასოებით</span>
-      </div>
-
-      <div class="f">
         <label for="phone">ტელეფონის ნომერი<span class="req">*</span></label>
         <input type="tel" id="phone" inputmode="tel" maxlength="24" placeholder="5XX XX XX XX" autocomplete="off">
         <span class="hint">ჩაწერეთ როგორც გინდათ — +995, 0 და ჰარები თვითონ წაიშლება</span>
@@ -475,59 +460,8 @@ function setEntity(kind) {
   } else {
     ["cname","cid"].forEach(id => $(id).classList.remove("bad"));
   }
-  // შპს-სა და მეწარმეს რამდენიმე ადამიანი შეიძლება ჰყავდეს
-  const many = kind !== "individual";
-  $("unameAdd").style.display = many ? "" : "none";
-  $("unameLabel").innerHTML = (many ? "მომხმარებლის სახელები" : "მომხმარებლის სახელი") + '<span class="req">*</span>';
   if (typeof renderContract === "function") renderContract();
-  $("unameHint").textContent = many
-    ? "ყველა ადამიანის იუზერნეიმი, ვინც ამ ანგარიშზე იმუშავებს — ლათინური ასოებით"
-    : "ის იუზერნეიმი, რომლითაც აპლიკაციაში დარეგისტრირდებით — ლათინური ასოებით";
-  if (!many) trimUsernames();
 }
-
-// ── იუზერნეიმების სია ───────────────────────────────────────
-function usernameRow(value) {
-  const row = document.createElement("div");
-  row.className = "uname-row";
-  const inp = document.createElement("input");
-  inp.type = "text"; inp.className = "uname"; inp.placeholder = "giorgi_m";
-  inp.autocomplete = "off"; inp.autocapitalize = "off"; inp.spellcheck = false;
-  inp.value = value || "";
-  const del = document.createElement("button");
-  del.type = "button"; del.className = "uname-del"; del.textContent = "✕";
-  del.title = "წაშლა";
-  del.onclick = () => { row.remove(); refreshUsernameRows(); };
-  row.append(inp, del);
-  return row;
-}
-function refreshUsernameRows() {
-  const rows = [...document.querySelectorAll(".uname-row")];
-  if (!rows.length) { $("unameList").appendChild(usernameRow("")); return refreshUsernameRows(); }
-  // ერთადერთ ველს წაშლის ღილაკი არ სჭირდება
-  rows.forEach(r => { r.querySelector(".uname-del").style.display = rows.length > 1 ? "" : "none"; });
-}
-function addUsername() {
-  $("unameList").appendChild(usernameRow(""));
-  refreshUsernameRows();
-  [...document.querySelectorAll(".uname")].pop().focus();
-}
-/** ფიზიკურ პირს მხოლოდ ერთი რჩება */
-function trimUsernames() {
-  const rows = [...document.querySelectorAll(".uname-row")];
-  rows.slice(1).forEach(r => r.remove());
-  refreshUsernameRows();
-}
-function readUsernames() {
-  const seen = new Set(), out = [];
-  document.querySelectorAll(".uname").forEach(i => {
-    const v = i.value.trim();
-    if (v && !seen.has(v.toLowerCase())) { seen.add(v.toLowerCase()); out.push(v); }
-  });
-  return out;
-}
-$("unameList").appendChild(usernameRow(""));
-refreshUsernameRows();
 
 function show(kind, text) {
   const m = $("msg");
@@ -539,7 +473,6 @@ function clearMsg() { $("msg").className = "msg"; }
 function markBad(ids) {
   ["fname","lname","phone","email","pid","acc","occ","cname","cid","regcity","regcityOther"]
     .forEach(id => $(id).classList.remove("bad"));
-  document.querySelectorAll(".uname").forEach(i => i.classList.remove("bad"));
   ids.forEach(id => $(id).classList.add("bad"));
   if (ids.length) $(ids[0]).focus();
 }
@@ -551,7 +484,6 @@ async function submitForm() {
   const pid = v("pid"), acc = v("acc"), occ = v("occ"), email = v("email");
   const cname = v("cname"), cid = v("cid");
   const regCity = readRegCity();
-  const usernames = readUsernames();
 
   // ── სხვა ქალაქი ──
   if (v("regcity") === OTHER_CITY) {
@@ -590,15 +522,6 @@ async function submitForm() {
   if (ENTITY !== "individual") {
     if (!cname) missing.push("cname");
     if (!cid)   missing.push("cid");
-  }
-  if (!usernames.length) {
-    markBad(missing);
-    const u = document.querySelector(".uname");
-    if (u && !missing.length) { u.classList.add("bad"); u.focus(); }
-    show("err", missing.length
-      ? "შეავსეთ ვარსკვლავით მონიშნული ველები"
-      : "მიუთითეთ მინიმუმ ერთი მომხმარებლის სახელი");
-    return;
   }
   if (missing.length) {
     markBad(missing);
@@ -676,7 +599,6 @@ async function submitForm() {
       body: JSON.stringify({
         first_name: first, last_name: last, phone: full,
         personal_id: pidDigits, account_number: accClean, occupation: occ,
-        usernames: usernames,
         entity_type: ENTITY,
         reg_city: regCity,
         company_name: ENTITY !== "individual" ? cname : null,
@@ -817,9 +739,6 @@ $("regcityOther").addEventListener("input", () => {
 
 function resetForm() {
   ["fname","lname","phone","pid","acc","occ","cname","cid"].forEach(id => { $(id).value = ""; $(id).classList.remove("bad"); });
-  $("unameList").innerHTML = "";
-  $("unameList").appendChild(usernameRow(""));
-  refreshUsernameRows();
   setEntity("individual");
   TIER = "";
   ["tierHome","tierGen","tierBoth"].forEach(id => $(id).classList.remove("on"));
