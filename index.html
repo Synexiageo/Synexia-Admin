@@ -1997,6 +1997,27 @@ async function probeOrderAgent() {
   return MO_AGENT_READY;
 }
 
+// reg_note/phone_ok 58-ე SQL-ით ემატება: საიტის შეკვეთა ლიდს აღარ ქმნის,
+// რეგისტრაციის მონაცემები (სფერო, ტელეფონი, წყარო) შეკვეთას მიეწერება
+let MO_REG_READY = null;
+async function probeOrderReg() {
+  if (MO_REG_READY !== null) return MO_REG_READY;
+  try {
+    const r = await fetch(`${SB_URL}/rest/v1/mount_orders?select=reg_note,phone_ok&limit=1`,
+      { headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` } });
+    MO_REG_READY = r.ok;
+  } catch (e) { MO_REG_READY = false; }
+  return MO_REG_READY;
+}
+const MO_PHONE = { ok: ["✅", "ტელეფონი გამოდგება"], maybe: ["🤔", "ტელეფონი დასაზუსტებელია"], no: ["❌", "ტელეფონი არ გამოდგება"] };
+function moRegInfo(o) {
+  if (!o.reg_note && !o.phone_ok) return "";
+  const p = MO_PHONE[o.phone_ok];
+  return `<div style="font-size:11.5px;color:var(--text-dim);margin-top:3px;max-width:320px;white-space:normal">`
+    + (p ? `<span title="${p[1]}">${p[0]}</span> ` : "")
+    + esc(o.reg_note || "") + `</div>`;
+}
+
 // პერიოდი თბილისის დროით (+04:00) — „დღეს" შუაღამიდან ითვლება, არა UTC-დან
 function moPeriodRange(p) {
   if (!p) return null;
@@ -2061,11 +2082,12 @@ async function loadMountOrders() {
     return;
   }
   const ag = await probeOrderAgent();
+  const rg = await probeOrderReg();
   document.querySelectorAll(".mo-agent-only").forEach(e => e.style.display = ag ? "" : "none");
 
   const f = document.getElementById("moFilter").value;
   const q = moQuery();
-  let p = `select=id,name,phone,address,status,note,handled_by,created_at,model,price${ag ? ",agent,source,lead_id" : ""}&order=created_at.desc&limit=100`;
+  let p = `select=id,name,phone,address,status,note,handled_by,created_at,model,price${ag ? ",agent,source,lead_id" : ""}${rg ? ",reg_note,phone_ok" : ""}&order=created_at.desc&limit=100`;
   if (q)                p += `&or=${encodeURIComponent(q)}`;   // ძებნა ყველა სტატუსში — დასრულებულიც რომ იპოვოს
   else if (f === "open") p += `&status=in.${MO_OPEN}`;
   else if (f)           p += `&status=eq.${encodeURIComponent(f)}`;
@@ -2162,7 +2184,7 @@ function moRow(o, i) {
   return `<tr${isNew ? ' style="background:rgba(220,38,38,.05)"' : ""}>
     <td class="td-date">${i + 1}</td>
     <td class="td-date">${fmtTime(o.created_at)}</td>
-    <td><span class="td-name">${esc(o.name)}</span></td>
+    <td><span class="td-name">${esc(o.name)}</span>${moRegInfo(o)}</td>
     <td class="td-phone">${formatPhone(o.phone)}${copyBtn(o.phone)}</td>
     <td style="font-size:12.5px;color:var(--text-mid);max-width:260px">${esc(o.address)}</td>
     <td style="white-space:nowrap">${moModel(o)}</td>
