@@ -2354,8 +2354,8 @@ async function loadMountTab(page) {
   if (ag === UNASSIGNED) p += `&assigned_to=is.null`;
   else if (ag)           p += `&assigned_to=eq.${encodeURIComponent(ag)}`;
   if (q) {
-    const d = q.replace(/\D/g, "");
-    p += `&or=(name.ilike.*${encodeURIComponent(q)}*${d.length >= 4 ? `,phone.ilike.*${d}*` : ""})`;
+    const d = phoneDigits(q);
+    p += `&or=(name.ilike.*${encodeURIComponent(q)}*${d ? `,phone.ilike.*${d}*` : ""})`;
   }
   p += `&limit=${MOUNT_PAGE}&offset=${(mountPage - 1) * MOUNT_PAGE}`;
 
@@ -2701,6 +2701,16 @@ async function loadLeads(page) {
     document.getElementById("displayCount").textContent = totalLeads;
     renderLeads(leads, from);
     renderPagination();
+    if (!leads.length && search) {
+      const near = await similarPhones(search);
+      if (near.length && document.getElementById("filterSearch")?.value.trim() === search) {
+        document.querySelector("#leadsBody .empty-state")?.insertAdjacentHTML("beforeend",
+          `<div style="margin-top:14px;font-size:13px">ზუსტად ეს ნომერი არ არის. ერთი ციფრით განსხვავებული:` +
+          near.map(l => `<div style="margin-top:6px;color:var(--blue);font-weight:600;cursor:pointer" onclick="openLead('${esc(l.id)}')">` +
+                        `${esc(l.phone)} — ${esc(l.name)} <span style="color:#888;font-weight:400">(${esc(l.status)})</span></div>`).join("") +
+          `</div>`);
+      }
+    }
   } catch(e) {
     document.getElementById("leadsBody").innerHTML=`<tr><td colspan="7" style="text-align:center;padding:30px;color:var(--danger)">⚠ ${e.message}</td></tr>`;
   }
@@ -3129,10 +3139,30 @@ function searchTyped() {
   searchTimer = setTimeout(() => applyFilters(1), 350);
 }
 function searchNow() { clearTimeout(searchTimer); applyFilters(1); }
+// ნომერი ბაზაში ყოველთვის „+995XXXXXXXXX"-ია, ძებნაში კი ხალხი წერს
+// „+995 599 33 00 83", „599-33-00-83", „995599330083" — ციფრებს ვტოვებთ
+// და წინა 995-ს ვაცლით, რომ ყველამ ერთნაირად დაემთხვას.
+function phoneDigits(s) {
+  if (!/^[\d\s+\-().]+$/.test(s || "")) return "";
+  let d = s.replace(/\D/g, "");
+  if (d.length > 9 && d.startsWith("995")) d = d.slice(3);
+  return d.length >= 4 ? d : "";
+}
+// ზუსტი ნომერი არ მოიძებნა — ვეძებთ ერთი ციფრით განსხვავებულს (შეცდომით აკრეფილს)
+async function similarPhones(search) {
+  const d = phoneDigits(search);
+  if (d.length !== 9) return [];
+  const pats = [...d].map((_, i) => `phone.like.*${d.slice(0, i)}_${d.slice(i + 1)}`);
+  try {
+    const { data } = await sbGet("leads", `select=id,name,phone,status&or=(${pats.join(",")})&limit=6`);
+    return data || [];
+  } catch (e) { return []; }
+}
 function searchParam(search, cmtIds) {
   if (!search) return "";
   const q = encodeURIComponent(search);
-  const parts = [`name.ilike.*${q}*`, `phone.ilike.*${q}*`,
+  const d = phoneDigits(search);
+  const parts = [`name.ilike.*${q}*`, `phone.ilike.*${d || q}*`,
                  `note.ilike.*${q}*`, `ref_code.ilike.*${q}*`];
   if (cmtIds && cmtIds.length)
     parts.push(`id.in.(${cmtIds.map(i => `"${encodeURIComponent(i)}"`).join(",")})`);
