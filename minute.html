@@ -348,12 +348,6 @@ button:disabled{opacity:.55; cursor:default; box-shadow:none;}
       </div>
 
       <div class="f">
-        <label for="aUname">ახალი ექაუნთის მომხმარებლის სახელი<span class="req">*</span></label>
-        <input type="text" id="aUname" placeholder="giorgi_m" autocomplete="off" autocapitalize="off" spellcheck="false">
-        <span class="hint">ის იუზერნეიმი, რომლითაც ახალი ექაუნთი გახსენით — ლათინური ასოებით</span>
-      </div>
-
-      <div class="f">
         <label for="aEmail">ახალი ექაუნთის ელ-ფოსტა<span class="req">*</span></label>
         <input type="email" id="aEmail" placeholder="name@example.com" autocomplete="off" autocapitalize="off" spellcheck="false">
         <span class="hint">ზუსტად ის მეილი, რომლითაც ახალ ექაუნთზე შედიხართ</span>
@@ -750,7 +744,7 @@ function resetForm() {
   clearMsg();
   $("btn").disabled = false;
   $("btn").textContent = "გაგზავნა";
-  ["aPid","aAcc","aUname","aEmail"].forEach(id => { $(id).value = ""; $(id).classList.remove("bad"); });
+  ["aPid","aAcc","aEmail"].forEach(id => { $(id).value = ""; $(id).classList.remove("bad"); });
   $("aMsg").className = "msg";
   $("aBtn").disabled = false;
   $("aBtn").textContent = "გაგზავნა";
@@ -771,7 +765,7 @@ function goTo(page) {
 
 // ── ახალი ექაუნთის დამატება ─────────────────────────────────
 // ძველ ანკეტას არ ვცვლით: ბაზა პირადი ნომრით და ანგარიშით პოულობს,
-// ახალ იუზერნეიმს ანკეტის სიას ამატებს და ჩანაწერს ცალკე ინახავს
+// ახალი ექაუნთის მეილს ჩანაწერად ცალკე ინახავს (იუზერნეიმი 12-01-დან აღარ ითხოვება)
 // (CRM → ანკეტები → განახლებები).
 function acctMsg(kind, html) {
   const m = $("aMsg");
@@ -780,12 +774,11 @@ function acctMsg(kind, html) {
 }
 
 async function submitAddAccount() {
-  const ids = ["aPid","aAcc","aUname","aEmail"];
+  const ids = ["aPid","aAcc","aEmail"];
   $("aMsg").className = "msg";
   ids.forEach(id => $(id).classList.remove("bad"));
   const pid   = $("aPid").value.replace(/\D/g, "");
   const acc   = $("aAcc").value.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
-  const uname = $("aUname").value.trim();
   const email = $("aEmail").value.trim().toLowerCase();
 
   const bad = (id, text) => { $(id).classList.add("bad"); $(id).focus(); acctMsg("err", htmlEsc(text)); };
@@ -808,7 +801,7 @@ async function submitAddAccount() {
     const res = await fetch(SB_URL + "/rest/v1/rpc/minute_add_account", {
       method: "POST",
       headers: { "apikey": SB_KEY, "Authorization": "Bearer " + SB_KEY, "Content-Type": "application/json" },
-      body: JSON.stringify({ p_personal_id: pid, p_account: acc, p_username: uname, p_email: email })
+      body: JSON.stringify({ p_personal_id: pid, p_account: acc, p_username: null, p_email: email })
     });
     if (!res.ok) throw new Error(await res.text());
     const out = await res.json();

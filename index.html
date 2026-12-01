@@ -5013,7 +5013,9 @@ const RENEW_COLS = [
   { h:"სახელი გვარი",        cell:n => `<td class="td-name">${n.first_name ? esc(n.first_name + " " + (n.last_name||"")) : DIM}</td>` },
   { h:"ტელეფონი",            cell:n => `<td class="td-phone">${n.phone ? formatPhone(n.phone) + copyBtn(n.phone) : DIM}</td>` },
   { h:"პირადი ნომერი",       cell:n => `<td>${esc(n.personal_id||"")}</td>` },
-  { h:"ახალი იუზერნეიმი",    cell:n => `<td><span style="font-family:ui-monospace,monospace;font-size:12.5px;background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:2px 7px">${esc(n.username||"")}</span></td>` },
+  { h:"ახალი იუზერნეიმი",    cell:n => n.username   // 12-01-დან minute-ის ახალ ექაუნთს იუზერნეიმი აღარ აქვს — მხოლოდ მეილი
+      ? `<td><span style="font-family:ui-monospace,monospace;font-size:12.5px;background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:2px 7px">${esc(n.username)}</span></td>`
+      : `<td style="color:var(--text-dim)">—</td>` },
   { h:"ახალი ელ-ფოსტა",      cell:n => `<td>${esc(n.email||"")}</td>` },
   { h:"ძველი ელ-ფოსტა",      cell:n => `<td>${n.old_email ? esc(n.old_email) : DIM}</td>` },
   { h:"პირველი რეგისტრაცია", cell:n => `<td class="td-date">${n.registered_at ? esc(String(n.registered_at).substring(0,10)) : DIM}</td>` },
