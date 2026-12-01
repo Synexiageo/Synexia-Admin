@@ -765,6 +765,7 @@ tr.selected-row td{background:var(--blue-dim2)!important;}
           <span class="bulk-count" id="bulkCount">0 მონიშნული</span>
           <select class="bulk-select" id="bulkAssignSel"><option value="">— აგენტი —</option></select>
           <button class="btn-bulk-assign" onclick="bulkAssign()">👤 მიბმა</button>
+          <button class="btn-bulk-assign btn-bulk-sms" onclick="openSms('bulk')" style="display:none">💬 SMS</button>
           <button class="btn-bulk-del" onclick="bulkDelete()">🗑 წაშლა</button>
           <button class="btn-bulk-cancel" onclick="clearSelection()">✕ გაუქმება</button>
         </div>
@@ -1463,12 +1464,50 @@ tr.selected-row td{background:var(--blue-dim2)!important;}
       </div>
     </div>
     <div class="modal-foot">
+      <button class="btn-cancel" id="smsLeadBtn" onclick="openSms('lead')" style="display:none">💬 SMS</button>
       <span style="margin-right:auto"></span>
       <button class="btn-cancel" onclick="closeModal()">გაუქმება</button>
       <button class="btn-save-all" id="saveAllBtn" onclick="saveAll()">
         <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>შენახვა
       </button>
       <div class="save-ok" id="saveOk"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>შენახულია!</div>
+    </div>
+  </div>
+</div>
+
+<!-- SMS — ერთ ლიდს ან მონიშნულებს (CityNet, /api/sms) -->
+<div class="modal-overlay" id="smsOverlay" style="z-index:260" onclick="if(event.target===this)closeSms()">
+  <div class="modal" style="max-width:520px">
+    <div class="modal-head">
+      <div>
+        <div style="font-size:17px;font-weight:700">💬 SMS</div>
+        <div id="smsTo" style="font-size:12.5px;color:var(--text-mid);margin-top:4px"></div>
+      </div>
+      <button class="btn-cancel" style="padding:6px 12px" onclick="closeSms()">✕</button>
+    </div>
+    <div style="padding:18px 28px;overflow:auto">
+      <div id="smsScopeWrap" style="display:none;margin-bottom:12px;font-size:13px">
+        <label style="display:block;margin-bottom:6px;cursor:pointer"><input type="radio" name="smsScope" value="sel" checked onchange="smsCount()"> მონიშნულებს (<b id="smsSelN">0</b>)</label>
+        <label style="display:block;cursor:pointer"><input type="radio" name="smsScope" value="all" onchange="smsCount()"> ყველა გაფილტრულს (<b id="smsAllN">0</b>)</label>
+      </div>
+      <label class="d-label">შაბლონი</label>
+      <div style="display:flex;gap:8px;margin:6px 0 12px">
+        <select class="d-input" id="smsTpl" onchange="smsPickTpl()"><option value="">— თავისუფალი ტექსტი —</option></select>
+        <button class="btn-cancel" id="smsTplDel" style="display:none;padding:6px 10px" title="შაბლონის წაშლა" onclick="smsTplDelete()">🗑</button>
+      </div>
+      <label class="d-label">ტექსტი</label>
+      <textarea class="d-input" id="smsText" rows="5" maxlength="480" style="margin-top:6px;resize:vertical" oninput="smsCount()" placeholder="{სახელი} ლიდის სახელით შეიცვლება"></textarea>
+      <div id="smsMeter" style="font-size:12px;color:var(--text-mid);margin-top:6px"></div>
+      <div id="smsAdminTpl" style="display:none;margin-top:10px;font-size:12.5px">
+        <a href="#" onclick="smsTplSave();return false" style="color:var(--blue)">💾 შაბლონად შენახვა</a>
+      </div>
+      <div id="smsResult" style="margin-top:12px;font-size:13px"></div>
+      <div id="smsHistory" style="margin-top:14px"></div>
+    </div>
+    <div class="modal-foot">
+      <span style="margin-right:auto"></span>
+      <button class="btn-cancel" onclick="closeSms()">დახურვა</button>
+      <button class="btn-save-all" id="smsSendBtn" onclick="smsSend()">გაგზავნა</button>
     </div>
   </div>
 </div>
@@ -2685,6 +2724,7 @@ async function loadLeads(page) {
     filters += `&id=in.(${ids.map(i=>`"${encodeURIComponent(i)}"`).join(",")})`;
   }
 
+  LAST_LEAD_FILTERS = filters;   // მასობრივი SMS „ყველა გაფილტრულს" ამით იღებს
   // pagination
   const from = (page-1)*PAGE_SIZE;
   const to   = from + PAGE_SIZE - 1;
@@ -2706,7 +2746,7 @@ async function loadLeads(page) {
       if (near.length && document.getElementById("filterSearch")?.value.trim() === search) {
         document.querySelector("#leadsBody .empty-state")?.insertAdjacentHTML("beforeend",
           `<div style="margin-top:14px;font-size:13px">ზუსტად ეს ნომერი არ არის. ერთი ციფრით განსხვავებული:` +
-          near.map(l => `<div style="margin-top:6px;color:var(--blue);font-weight:600;cursor:pointer" onclick="openLead('${esc(l.id)}')">` +
+          near.map(l => `<div style="margin-top:6px;color:var(--blue);font-weight:600;cursor:pointer" onclick="openModal('${esc(l.id)}')">` +
                         `${esc(l.phone)} — ${esc(l.name)} <span style="color:#888;font-weight:400">(${esc(l.status)})</span></div>`).join("") +
           `</div>`);
       }
@@ -3356,6 +3396,9 @@ async function openModal(id) {
       return;
     }
     const l = data[0]; currentLead = l; currentId = id;
+    // SMS — ადმინი ყველას, ოპერატორი მხოლოდ თავის ლიდს (სერვერიც ამოწმებს)
+    document.getElementById("smsLeadBtn").style.display =
+      SESSION.role === "admin" || (SESSION.role !== "influencer" && [SESSION.display_name, SESSION.username].includes(l.assigned_to)) ? "" : "none";
 
     document.getElementById("dName").value    = l.name||"";
     document.getElementById("dMeta").innerHTML = `ID: ${esc(l.id)}`+(l.submission_count>1?` &nbsp;<span style="background:#fee2e2;color:#dc2626;border-radius:5px;padding:2px 7px;font-size:11px;font-weight:700">⚠️ ${l.submission_count}-ჯერ შემოვიდა</span>`:"")
@@ -3615,7 +3658,7 @@ function renderCalls() {
       const ok = c.status === "answered";
       const arrow = c.direction === "inbound" ? "↙ შემომავალი" : c.direction === "outbound" ? "↗ გამავალი" : "—";
       const st = CALL_STATUS[c.status] || esc(c.status || "—");
-      return `<tr${lead ? ` onclick="openLead('${esc(c.lead_id)}')"` : ' style="cursor:default"'}>
+      return `<tr${lead ? ` onclick="openModal('${esc(c.lead_id)}')"` : ' style="cursor:default"'}>
         <td class="td-date">${c.started_at ? esc(fmtTime(c.started_at)) : "—"}</td>
         <td>${arrow}</td>
         <td class="td-phone">${esc(formatPhone(c.lead_phone) || "—")}${copyBtn(c.lead_phone)}</td>
@@ -3992,7 +4035,8 @@ function updateBulkBar() {
   bar.classList.add("show");
   document.getElementById("bulkCount").textContent = selectedLeads.size + " ჩანაწერი მონიშნული";
   // ორივე მიმართულებით — თორემ სხვისი სესიის შემდეგ ღილაკი დარჩება
-  bar.querySelector(".btn-bulk-assign").style.display = canAssignLeads() ? "" : "none";
+  bar.querySelector(".btn-bulk-assign:not(.btn-bulk-sms)").style.display = canAssignLeads() ? "" : "none";
+  bar.querySelector(".btn-bulk-sms").style.display = SESSION.role === "admin" ? "" : "none";
   document.getElementById("bulkAssignSel").style.display = canAssignLeads() ? "" : "none";
   bar.querySelector(".btn-bulk-del").style.display = canDeleteLeads() ? "" : "none";
 }
@@ -4017,7 +4061,7 @@ async function bulkAssign() {
   if (!confirm(`${selectedLeads.size} ლიდი მიება: ${label}`)) return;
 
   const ids = [...selectedLeads];
-  const btn = document.querySelector(".btn-bulk-assign");
+  const btn = document.querySelector(".btn-bulk-assign:not(.btn-bulk-sms)");
   if (btn) { btn.disabled = true; btn.textContent = "⏳ მიბმა..."; }
   let done = 0, failed = 0;
   try {
@@ -4053,6 +4097,157 @@ async function bulkDelete() {
     loadLeads(currentPage);
     loadStats();
   } catch(e) { alert("შეცდომა: "+e.message); }
+}
+
+// ── SMS (CityNet, /api/sms — 53-ე SQL) ────────────────────────
+// პაროლი მხოლოდ Netlify-ის ფუნქციაშია. ფუნქცია სესიის ტოკენით ამოწმებს,
+// ვინ აგზავნის: ოპერატორს მხოლოდ თავისი ლიდი, მასობრივი — მხოლოდ ადმინს.
+let LAST_LEAD_FILTERS = "";
+let SMS_MODE = "lead", SMS_TPLS = [];
+const SMS_CHUNK = 25;      // ფუნქცია ერთ ჯერზე 25-ს იღებს
+const SMS_BULK_CAP = 2000; // ერთ გაგზავნაზე — შემთხვევით მთელ ბაზას რომ არ მისწვდეს
+
+async function smsApi(body) {
+  const r = await fetch("/api/sms", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token: crmToken(), ...body }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.ok) throw new Error(j.error || `შეცდომა ${r.status}`);
+  return j;
+}
+
+// ქართული ტექსტი: 70 სიმბოლო = 1 SMS, გრძელი — 67-ით ნაწილდება; ლათინური 160/153
+function smsParts(text) {
+  const t = text.replace(/\{სახელი\}/g, "ნინო");
+  if (!t) return { len: 0, parts: 0 };
+  const uni = /[^\x20-\x7E\n\r]/.test(t);
+  const one = uni ? 70 : 160, many = uni ? 67 : 153;
+  return { len: t.length, parts: t.length <= one ? 1 : Math.ceil(t.length / many), uni };
+}
+
+function smsRecipients() {
+  if (SMS_MODE === "lead") return 1;
+  const all = document.querySelector('input[name="smsScope"]:checked')?.value === "all";
+  return all ? Math.min(totalLeads, SMS_BULK_CAP) : selectedLeads.size;
+}
+
+function smsCount() {
+  const { len, parts } = smsParts(document.getElementById("smsText").value);
+  const n = smsRecipients();
+  document.getElementById("smsMeter").innerHTML = len
+    ? `${len} სიმბოლო · <b>${parts} SMS</b>${n > 1 ? ` × ${n} ადამიანი ≈ <b>${parts * n} SMS</b>` : ""}`
+      + (parts > 1 ? ` <span style="color:#d97706">— თითო ნაწილი ცალკე SMS-ად ითვლება</span>` : "")
+    : "";
+}
+
+async function smsLoadTpls() {
+  const { data } = await sbGet("sms_templates", "select=*&order=sort.asc,id.asc");
+  SMS_TPLS = data || [];
+  const sel = document.getElementById("smsTpl");
+  sel.innerHTML = '<option value="">— თავისუფალი ტექსტი —</option>'
+    + SMS_TPLS.map(t => `<option value="${t.id}">${esc(t.title)}</option>`).join("");
+}
+function smsPickTpl() {
+  const t = SMS_TPLS.find(x => String(x.id) === document.getElementById("smsTpl").value);
+  if (t) document.getElementById("smsText").value = t.body;
+  document.getElementById("smsTplDel").style.display = t && SESSION.role === "admin" ? "" : "none";
+  smsCount();
+}
+async function smsTplSave() {
+  const body = document.getElementById("smsText").value.trim();
+  if (!body) { alert("ჯერ ტექსტი დაწერე"); return; }
+  const cur = SMS_TPLS.find(x => String(x.id) === document.getElementById("smsTpl").value);
+  const title = prompt("შაბლონის სახელი", cur ? cur.title : "");
+  if (!title) return;
+  // იგივე სახელი = არსებულის განახლება
+  const same = SMS_TPLS.find(x => x.title === title.trim());
+  try {
+    const j = await smsApi({ action: "template_save", id: same?.id, title, body });
+    await smsLoadTpls();
+    if (j.template) document.getElementById("smsTpl").value = j.template.id;
+    smsPickTpl();
+  } catch (e) { alert(e.message); }
+}
+async function smsTplDelete() {
+  const t = SMS_TPLS.find(x => String(x.id) === document.getElementById("smsTpl").value);
+  if (!t || !confirm(`შაბლონი „${t.title}" წაიშალოს?`)) return;
+  try { await smsApi({ action: "template_delete", id: t.id }); await smsLoadTpls(); smsPickTpl(); }
+  catch (e) { alert(e.message); }
+}
+
+async function smsHistory() {
+  const box = document.getElementById("smsHistory");
+  box.innerHTML = "";
+  if (SMS_MODE !== "lead" || !currentId) return;
+  const { data } = await sbGet("sms_log", `select=msg,sent_by,ok,code,created_at&lead_id=eq.${encodeURIComponent(currentId)}&order=created_at.desc&limit=5`);
+  if (!data.length) return;
+  box.innerHTML = `<div class="d-label" style="margin-bottom:6px">ბოლოს გაგზავნილი</div>` + data.map(s =>
+    `<div style="font-size:12.5px;padding:6px 0;border-top:1px solid var(--border)">
+       <span style="color:var(--text-mid)">${esc(new Date(s.created_at).toLocaleString("en-GB",{timeZone:"Asia/Tbilisi",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}))} · ${esc(s.sent_by)}</span>
+       ${s.ok ? "" : ` <span style="color:var(--danger)">✕ ვერ გაიგზავნა</span>`}<br>${esc(s.msg)}</div>`).join("");
+}
+
+async function openSms(mode) {
+  if (!crmToken()) { alert(NEED_RELOGIN); return; }
+  SMS_MODE = mode;
+  const bulk = mode === "bulk";
+  if (bulk && SESSION.role !== "admin") return;
+  document.getElementById("smsScopeWrap").style.display = bulk ? "" : "none";
+  document.getElementById("smsSelN").textContent = selectedLeads.size;
+  document.getElementById("smsAllN").textContent = totalLeads > SMS_BULK_CAP ? `${totalLeads} — პირველ ${SMS_BULK_CAP}-ს` : totalLeads;
+  document.querySelector('input[name="smsScope"][value="sel"]').checked = true;
+  document.getElementById("smsTo").textContent = bulk ? "მასობრივი გაგზავნა"
+    : `${currentLead?.name || ""} · ${currentLead?.phone || ""}`;
+  document.getElementById("smsAdminTpl").style.display = SESSION.role === "admin" ? "" : "none";
+  document.getElementById("smsResult").innerHTML = "";
+  document.getElementById("smsText").value = "";
+  document.getElementById("smsSendBtn").disabled = false;
+  document.getElementById("smsSendBtn").textContent = "გაგზავნა";
+  document.getElementById("smsOverlay").classList.add("open");
+  smsCount();
+  await Promise.all([smsLoadTpls(), smsHistory()]);
+  smsPickTpl();
+}
+function closeSms() { document.getElementById("smsOverlay").classList.remove("open"); }
+
+async function smsSend() {
+  const msg = document.getElementById("smsText").value.trim();
+  if (!msg) { alert("ტექსტი ცარიელია"); return; }
+  const btn = document.getElementById("smsSendBtn");
+  const out = document.getElementById("smsResult");
+  let ids;
+  if (SMS_MODE === "lead") ids = [currentId];
+  else if (document.querySelector('input[name="smsScope"]:checked')?.value === "all") {
+    if (!LAST_LEAD_FILTERS) return;
+    const p = LAST_LEAD_FILTERS.replace(/^select=\*/, "select=id");
+    ids = (await sbGetAll("leads", p, SMS_BULK_CAP)).map(l => l.id).slice(0, SMS_BULK_CAP);
+  } else ids = [...selectedLeads];
+  if (!ids.length) { alert("მიმღები არ არის"); return; }
+
+  const { parts } = smsParts(msg);
+  const sample = msg.replace(/\{სახელი\}/g, "ნინო");
+  if (!confirm(`${ids.length} ადამიანს გაეგზავნება (${parts} SMS თითოეულზე):\n\n${sample}\n\nგავაგზავნო?`)) return;
+
+  btn.disabled = true;
+  let sent = 0, failed = 0;
+  const reasons = {};
+  try {
+    for (let i = 0; i < ids.length; i += SMS_CHUNK) {
+      btn.textContent = `⏳ ${Math.min(i + SMS_CHUNK, ids.length)}/${ids.length}`;
+      const j = await smsApi({ action: "send", ids: ids.slice(i, i + SMS_CHUNK), msg });
+      sent += j.sent; failed += j.failed;
+      j.results.filter(r => !r.ok).forEach(r => { reasons[r.reason] = (reasons[r.reason] || 0) + 1; });
+      if (reasons["შეჩერდა"]) break;
+    }
+  } catch (e) {
+    reasons[e.message] = (reasons[e.message] || 0) + 1;
+  }
+  btn.textContent = "გაგზავნა"; btn.disabled = false;
+  out.innerHTML = `<div style="color:var(--success);font-weight:700">✓ გაიგზავნა: ${sent}</div>`
+    + Object.entries(reasons).map(([k, v]) => `<div style="color:var(--danger)">✕ ${esc(k)}${v > 1 ? `: ${v}` : ""}</div>`).join("");
+  smsHistory();
+  if (SMS_MODE === "bulk" && sent) clearSelection();
 }
 
 // ── REMINDERS ────────────────────────────
@@ -4500,7 +4695,7 @@ async function loadActivityLog(){
     wrap.innerHTML=data.map(l=>{
       const lead=l.lead_id?leadMap[l.lead_id]:null;
       const leadLabel=lead
-        ?`<span style="color:var(--blue);font-weight:600;cursor:pointer" onclick="openLead('${esc(l.lead_id)}')">👤 ${esc(lead.name)}</span>`
+        ?`<span style="color:var(--blue);font-weight:600;cursor:pointer" onclick="openModal('${esc(l.lead_id)}')">👤 ${esc(lead.name)}</span>`
         :(l.lead_id?`<span style="color:var(--text-dim);font-size:11px">${esc(l.lead_id)}</span>`:'');
       return `<div class="log-item">
         <div class="log-avatar">${(l.display_name||l.username||"?").charAt(0).toUpperCase()}</div>
