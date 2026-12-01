@@ -7,69 +7,25 @@
 // POST /api/sms  { token, action, ... }   token = CRM-ის სესია (crm_whoami)
 //   send            { ids:[lead_id…], msg }   ოპერატორი — მხოლოდ ერთი, თავისი ლიდი;
 //                                             ადმინი — 25-მდე ერთ მოთხოვნაზე (CRM ნაწილებად აგზავნის)
-//   template_save   { id?, title, body }      მხოლოდ ადმინი
+//   template_save   { id?, title, body, auto_on? }  მხოლოდ ადმინი
 //   template_delete { id }                    მხოლოდ ადმინი
 // GET  /api/sms?check=1   CityNet-ს არარსებულ ნომერს უგზავნის: 0007 = ყველაფერი რიგზეა.
 //
 // ტექსტში {სახელი} ლიდის სახელით იცვლება.
 
 import { sbTable } from "../lib/bot.mjs";
+import { citynet, msisdn, fill, nowStr, FATAL, smsConfigured } from "../lib/sms.mjs";
 
 export const config = { path: "/api/sms" };
 
-const API = "https://sms.citynet.ge/api/v1/send";
 const MAX_PER_CALL = 25;       // Netlify-ის ფუნქციას 10 წამი აქვს
 const AGENT_DAILY = 40;        // ოპერატორის დღის ლიმიტი — ხარჯის დაზღვევა
 const MAX_LEN = 480;           // ~7 ქართული SMS
 
-const CODES = {
-  "0000": "გაიგზავნა",
-  "0001": "IP არ არის დაშვებული",
-  "0003": "არასწორი მოთხოვნა",
-  "0005": "ცარიელი ტექსტი",
-  "0007": "არასწორი ნომერი",
-  "0008": "ბალანსი არ კმარა",
-  "0009": "დღის ლიმიტი ამოიწურა",
-  "0011": "ნომერს SMS-ები აკრძალული აქვს",
-};
-
-export async function citynet(num, msg) {
-  const body = new URLSearchParams({
-    username: process.env.CITYNET_SMS_USER || "",
-    password: process.env.CITYNET_SMS_PASS || "",
-    num, msg, utf: "1",
-  });
-  try {
-    const r = await fetch(API, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body,
-    });
-    const text = (await r.text()).trim();
-    const code = text.slice(0, 4);
-    return { code, id: text.slice(5) || null, text: CODES[code] || text.slice(0, 200) };
-  } catch (e) {
-    return { code: "net", id: null, text: "CityNet არ პასუხობს" };
-  }
-}
-
 const json = (o, status = 200) =>
   new Response(JSON.stringify(o, null, 1), { status, headers: { "Content-Type": "application/json; charset=utf-8" } });
 
-// „+995 599 33 00 83" → „995599330083"; მხოლოდ ქართული მობილური
-function msisdn(phone) {
-  let d = String(phone || "").replace(/\D/g, "");
-  if (d.length === 9) d = "995" + d;
-  return /^9955\d{8}$/.test(d) ? d : null;
-}
-
-// საქართველოს დრო CRM-ის ჟურნალისთვის (activity_log.timestamp ტექსტია)
-const nowStr = () => new Date(Date.now() + 4 * 3600e3).toISOString().replace("T", " ").slice(0, 16);
 const todayTbilisi = () => new Date(new Date(Date.now() + 4 * 3600e3).toISOString().slice(0, 10) + "T00:00:00+04:00").toISOString();
-
-const firstName = (n) => String(n || "").trim().split(/\s+/)[0] || "";
-const fill = (msg, lead) =>
-  msg.replace(/\{სახელი\}/g, firstName(lead.name)).replace(/ +([!,.?])/g, "$1").replace(/ {2,}/g, " ").trim();
 
 async function whoami(token) {
   if (!token) return null;
@@ -123,17 +79,19 @@ async function send(u, ids, msg) {
 
   // 5 ერთდროულად — CityNet-ს არ ვტვირთავთ და 10 წამშიც ვეტევით
   const logRows = [], actRows = [];
+  let stop = false;
   for (let i = 0; i < queue.length; i += 5) {
     await Promise.all(queue.slice(i, i + 5).map(async ({ l, num, text }) => {
       const r = await citynet(num, text);
       const ok = r.code === "0000";
+      if (FATAL.has(r.code)) stop = true;
       results.push({ id: l.id, ok, reason: ok ? null : r.text });
       logRows.push({ lead_id: l.id, phone: num, msg: text, sent_by: u.username, code: r.code, message_id: r.id, ok });
       if (ok) actRows.push({ timestamp: nowStr(), username: u.username, display_name: u.display_name,
                              action: "SMS", lead_id: l.id, detail: text });
     }));
     // ბალანსი/ლიმიტი ამოიწურა — დანარჩენს აზრი აღარ აქვს
-    if (results.some(r => r.reason === CODES["0008"] || r.reason === CODES["0009"] || r.reason === CODES["0001"])) {
+    if (stop) {
       for (const q of queue.slice(i + 5)) results.push({ id: q.l.id, ok: false, reason: "შეჩერდა" });
       break;
     }
@@ -151,6 +109,7 @@ async function templateSave(u, b) {
   const body = String(b.body || "").trim().slice(0, MAX_LEN);
   if (!title || !body) return json({ ok: false, error: "სათაური და ტექსტი ორივე საჭიროა" }, 400);
   const row = { title, body, updated_by: u.username, updated_at: new Date().toISOString() };
+  if (typeof b.auto_on === "boolean") row.auto_on = b.auto_on;   // ავტომატური ტექსტის ჩამრთველი (SQL 54)
   const id = Number(b.id) || 0;
   const out = id
     ? await sbTable(`sms_templates?id=eq.${id}`, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify(row) })
@@ -167,7 +126,7 @@ async function templateDelete(u, b) {
 
 export default async (req) => {
   const url = new URL(req.url);
-  if (!process.env.CITYNET_SMS_USER || !process.env.CITYNET_SMS_PASS)
+  if (!smsConfigured())
     return json({ ok: false, error: "CITYNET_SMS_USER / CITYNET_SMS_PASS არ არის Netlify-ში" }, 500);
 
   if (req.method === "GET" && url.searchParams.get("check")) {

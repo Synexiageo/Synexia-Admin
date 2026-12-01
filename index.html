@@ -1501,6 +1501,10 @@ tr.selected-row td{background:var(--blue-dim2)!important;}
       <div id="smsAdminTpl" style="display:none;margin-top:10px;font-size:12.5px">
         <a href="#" onclick="smsTplSave();return false" style="color:var(--blue)">💾 შაბლონად შენახვა</a>
       </div>
+      <div id="smsAutoWrap" style="display:none;margin-top:10px;padding:10px 12px;border:1px solid var(--border);border-radius:9px;font-size:12.5px">
+        <div id="smsAutoInfo" style="color:var(--text-mid);margin-bottom:6px"></div>
+        <label style="cursor:pointer;font-weight:600"><input type="checkbox" id="smsAutoOn" onchange="smsAutoToggle(this.checked)"> ავტომატური გაგზავნა ჩართულია</label>
+      </div>
       <div id="smsResult" style="margin-top:12px;font-size:13px"></div>
       <div id="smsHistory" style="margin-top:14px"></div>
     </div>
@@ -4152,7 +4156,27 @@ function smsPickTpl() {
   const t = SMS_TPLS.find(x => String(x.id) === document.getElementById("smsTpl").value);
   if (t) document.getElementById("smsText").value = t.body;
   document.getElementById("smsTplDel").style.display = t && SESSION.role === "admin" ? "" : "none";
+  // ავტომატური ტექსტი (SQL 54) — ადმინი აქვე რთავს/თიშავს; ტექსტის ცვლა „შაბლონად შენახვით"
+  const auto = t && t.auto_status && SESSION.role === "admin";
+  document.getElementById("smsAutoWrap").style.display = auto ? "" : "none";
+  if (auto) {
+    document.getElementById("smsAutoInfo").textContent =
+      `⚙ იგზავნება, როცა სტატუსი ხდება „${t.auto_status}"` +
+      (t.auto_segment === "home" ? " (დიასახლისი და minute)" : "") + " — მხოლოდ ბოლო 14 დღის ლიდებზე, 10:00–21:00.";
+    document.getElementById("smsAutoOn").checked = !!t.auto_on;
+  }
   smsCount();
+}
+async function smsAutoToggle(on) {
+  const t = SMS_TPLS.find(x => String(x.id) === document.getElementById("smsTpl").value);
+  if (!t) return;
+  if (on && !confirm(`ჩაირთოს ავტომატური SMS „${t.auto_status}"-ზე?\n\n${t.body}`)) {
+    document.getElementById("smsAutoOn").checked = false; return;
+  }
+  try {
+    await smsApi({ action: "template_save", id: t.id, title: t.title, body: t.body, auto_on: on });
+    t.auto_on = on;
+  } catch (e) { alert(e.message); document.getElementById("smsAutoOn").checked = !on; }
 }
 async function smsTplSave() {
   const body = document.getElementById("smsText").value.trim();
