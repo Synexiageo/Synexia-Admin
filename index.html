@@ -2980,7 +2980,7 @@ function unqNoteFields(note) {
 // პროფესიის ავტო-ფილტრის გადამრთველი — ბაზაში app_flags.unqualified_auto (60-ე SQL).
 // 2026-12-02-დან გამორთულია: minute-ისთვის ნებისმიერი პროფესია გამოდგება.
 // ტელეფონის ფილტრს (Phone Model Issue) არ ეხება. ცხრილი თუ არ არის — ჩართულად ითვლება.
-let UNQ_AUTO = true;
+var UNQ_AUTO = true;   // var: applyStatusLocks შეიძლება ამ ხაზამდე გამოიძახონ
 async function loadUnqFlag() {
   try {
     const r = await fetch(`${SB_URL}/rest/v1/app_flags?select=enabled&key=eq.unqualified_auto`,
@@ -3180,6 +3180,10 @@ function applyStatusLocks(current) {
   if (!sel) return;
   [...sel.options].forEach(o => {
     if (ONBOARDED.includes(o.value)) o.disabled = o.value !== current && !canOnboardTo(o.value);
+    // დეკემბერში Unqualified არ გამოიყენება (minute ყველა პროფესიას იღებს) —
+    // იგივე გადამრთველი, რაც ავტო-ფილტრს (app_flags.unqualified_auto).
+    // უკვე Unqualified-ში მყოფ ლიდზე ჩანს, რომ სტატუსი ჩუმად არ შეიცვალოს.
+    if (o.value === "Unqualified") o.hidden = o.disabled = UNQ_AUTO === false && current !== "Unqualified";
   });
 }
 
