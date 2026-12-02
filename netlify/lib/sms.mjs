@@ -19,7 +19,14 @@ export const FATAL = new Set(["0001", "0003", "0008", "0009", "net"]);
 
 export const smsConfigured = () => !!(process.env.CITYNET_SMS_USER && process.env.CITYNET_SMS_PASS);
 
+// CityNet-ის ბაზა 4-ბაიტიან სიმბოლოებს ვერ იტევს (utf8mb3) და მთელ მესიჯს
+// აგდებს: „Illegal mix of collations". ასეთია ემოჯი და ფეისბუქის „ლამაზი"
+// ასოები (𝐔𝐳𝐚𝐢𝐫). NFKC ამ ასოებს ჩვეულებრივად აქცევს, დანარჩენს ვჭრით.
+export const smsSafe = (s) => String(s || "").normalize("NFKC")
+  .replace(/[\u{10000}-\u{10FFFF}️‍]/gu, "").replace(/ {2,}/g, " ").trim();
+
 export async function citynet(num, msg) {
+  msg = smsSafe(msg);
   const body = new URLSearchParams({
     username: process.env.CITYNET_SMS_USER || "",
     password: process.env.CITYNET_SMS_PASS || "",
@@ -49,8 +56,9 @@ export function msisdn(phone) {
 // საქართველოს დრო CRM-ის ჟურნალისთვის (activity_log.timestamp ტექსტია)
 export const nowStr = () => new Date(Date.now() + 4 * 3600e3).toISOString().replace("T", " ").slice(0, 16);
 
-const firstName = (n) => String(n || "").trim().split(/\s+/)[0] || "";
+// „𝐔𝐳𝐚𝐢𝐫." → „Uzair": ჯერ ჩვეულებრივ ასოებად, მერე ბოლო წერტილი/მძიმე მოშორდეს
+const firstName = (n) => (smsSafe(n).split(/\s+/)[0] || "").replace(/[.,;:!?\-_*]+$/, "");
 // {სახელი} → ლიდის სახელი; სახელი თუ არ აქვს, „მოგესალმებით !" → „მოგესალმებით!"
 export const fill = (msg, lead) =>
-  msg.replace(/\{სახელი\}/g, firstName(lead.name))
+  smsSafe(msg).replace(/\{სახელი\}/g, firstName(lead.name))
      .replace(/^[\s,]+/, "").replace(/ +([!,.?])/g, "$1").replace(/ {2,}/g, " ").trim();
