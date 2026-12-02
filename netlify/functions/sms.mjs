@@ -19,7 +19,7 @@ import { citynet, msisdn, fill, nowStr, FATAL, smsConfigured } from "../lib/sms.
 export const config = { path: "/api/sms" };
 
 const MAX_PER_CALL = 25;       // Netlify-ის ფუნქციას 10 წამი აქვს
-const AGENT_DAILY = 40;        // ოპერატორის დღის ლიმიტი — ხარჯის დაზღვევა
+const AGENT_DAILY = 100;       // ოპერატორის დღის ლიმიტი — ხარჯის დაზღვევა (ითვლება მხოლოდ მისული)
 const MAX_LEN = 480;           // ~7 ქართული SMS
 // CRM ამ ტექსტს ცნობს და შეცდომად არ აჩვენებს — შეცვლისას იქაც შეცვალე (SMS_DUP)
 const SMS_DUP = "ეს ტექსტი ამ ლიდს ცოტა ხნის წინ უკვე გაეგზავნა — მეორედ არ გავაგზავნე";
@@ -48,7 +48,7 @@ async function send(u, ids, msg) {
   if (ids.length > MAX_PER_CALL) return json({ ok: false, error: `ერთ ჯერზე ${MAX_PER_CALL}-მდე` }, 400);
 
   if (!admin) {
-    const today = await sbTable(`sms_log?select=id&sent_by=eq.${encodeURIComponent(u.username)}&created_at=gte.${todayTbilisi()}&limit=${AGENT_DAILY}`);
+    const today = await sbTable(`sms_log?select=id&ok=is.true&sent_by=eq.${encodeURIComponent(u.username)}&created_at=gte.${todayTbilisi()}&limit=${AGENT_DAILY}`);
     if ((today || []).length >= AGENT_DAILY)
       return json({ ok: false, error: `დღის ლიმიტი (${AGENT_DAILY} SMS) ამოიწურა` }, 429);
   }
