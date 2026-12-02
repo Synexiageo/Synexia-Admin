@@ -909,6 +909,7 @@ tr.selected-row td{background:var(--blue-dim2)!important;}
           </button>
         </div>
       </div>
+      <div id="smsCostWrap" style="display:none;margin-bottom:16px"></div>
       <div id="teamStatsWrap"><div style="color:var(--text-dim);font-size:13px;padding:20px">იტვირთება...</div></div>
     </div>
 
@@ -6183,7 +6184,61 @@ function teamStatsPeriodChange() {
   loadTeamStats();
 }
 
+// SMS-ის ხარჯი — მხოლოდ ადმინს. ითვლება მხოლოდ მისული (ok), თითო ნაწილი 1 თეთრი
+const SMS_PART_PRICE = 0.01;   // ₾
+async function loadSmsCost() {
+  const box = document.getElementById("smsCostWrap");
+  if (SESSION.role !== "admin") { box.style.display = "none"; return; }
+  box.style.display = "";
+  box.innerHTML = '<div style="color:var(--text-dim);font-size:13px">SMS იტვირთება...</div>';
+  try {
+    const [rows, { data: users }] = await Promise.all([
+      sbGetAll("sms_log", "select=sent_by,msg,created_at&ok=is.true&order=created_at.asc", 200000),
+      sbGet("users", "select=username,display_name"),
+    ]);
+    const tb = (d) => new Date(new Date(d).getTime() + 4 * 3600e3).toISOString();   // თბილისის დრო
+    const now = tb(Date.now());
+    const today = now.slice(0, 10), month = now.slice(0, 7);
+    const pm = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7) - 2, 1)).toISOString().slice(0, 7);
+    const names = {};
+    (users || []).forEach(u => { if (u.username) names[u.username] = u.display_name || u.username; });
+    names.auto = "⚙ ავტომატური";
+    const sum = () => ({ n: 0, p: 0 });
+    const tot = { today: sum(), month: sum(), prev: sum(), all: sum() };
+    const byOp = {};
+    rows.forEach(r => {
+      const p = smsParts(r.msg || "").parts || 1;
+      const t = tb(r.created_at);
+      const add = (o) => { o.n++; o.p += p; };
+      add(tot.all);
+      if (t.slice(0, 10) === today) add(tot.today);
+      if (t.slice(0, 7) === month) add(tot.month);
+      if (t.slice(0, 7) === pm) add(tot.prev);
+      const k = r.sent_by || "?";
+      const o = byOp[k] || (byOp[k] = { today: sum(), month: sum() });
+      if (t.slice(0, 10) === today) add(o.today);
+      if (t.slice(0, 7) === month) add(o.month);
+    });
+    const gel = (o) => (o.p * SMS_PART_PRICE).toFixed(2) + " ₾";
+    const card = (title, o) => `<div style="flex:1;min-width:130px;border:1px solid var(--border);border-radius:10px;padding:10px 14px">
+        <div style="font-size:11.5px;color:var(--text-dim)">${title}</div>
+        <div style="font-size:18px;font-weight:700;margin-top:2px">${gel(o)}</div>
+        <div style="font-size:11.5px;color:var(--text-mid)">${o.n} მესიჯი · ${o.p} SMS</div></div>`;
+    const ops = Object.entries(byOp).filter(([, o]) => o.month.n).sort((a, b) => b[1].month.p - a[1].month.p);
+    box.innerHTML = `<div style="font-weight:700;font-size:14px;margin-bottom:8px">💬 SMS ხარჯი <span style="font-weight:400;font-size:12px;color:var(--text-dim)">— მხოლოდ შენ ხედავ · 1 SMS = 1 თეთრი · გრძელი ტექსტი რამდენიმე SMS-ად ითვლება</span></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">${card("დღეს", tot.today)}${card("ეს თვე", tot.month)}${card("წინა თვე", tot.prev)}${card("სულ", tot.all)}</div>`
+      + (ops.length ? `<table style="margin-top:10px;font-size:12.5px;border-collapse:collapse">
+        <tr style="color:var(--text-dim)"><td style="padding:3px 14px 3px 0"></td><td style="padding:3px 14px">დღეს</td><td style="padding:3px 14px">ეს თვე</td></tr>
+        ${ops.map(([k, o]) => `<tr style="border-top:1px solid var(--border)"><td style="padding:4px 14px 4px 0;font-weight:600">${esc(names[k] || k)}</td>
+          <td style="padding:4px 14px">${o.today.p} SMS · ${gel(o.today)}</td><td style="padding:4px 14px">${o.month.p} SMS · ${gel(o.month)}</td></tr>`).join("")}
+      </table>` : "");
+  } catch (e) {
+    box.innerHTML = `<div style="color:var(--danger);font-size:13px">SMS-ის დათვლა ვერ მოხერხდა: ${esc(e.message)}</div>`;
+  }
+}
+
 async function loadTeamStats() {
+  loadSmsCost();
   const wrap   = document.getElementById("teamStatsWrap");
   const period = document.getElementById("teamStatsPeriod")?.value||"all";
   wrap.innerHTML = '<div style="color:var(--text-dim);font-size:13px;padding:20px">იტვირთება...</div>';
