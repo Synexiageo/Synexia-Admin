@@ -718,6 +718,7 @@ tr.selected-row td{background:var(--blue-dim2)!important;}
             <option value="retired">ვადა გავიდა</option>
             <option value="home">დიასახლისი</option>
             <option value="phonefit">ტელეფონი ვარგა (shift-ზე არა)</option>
+            <option value="unq">ძველი Unqualified</option>
           </select>
         </div>
         <div class="tb-group">
@@ -1603,6 +1604,8 @@ const MINUTE_REASON = {
              d: "დიასახლისი — shift-ზე აღარ ვიღებთ, minute იღებს" },
   phonefit:{ t: "ტელეფონი ვარგა", c: "#1e40af", bg: "#dbeafe",
              d: "shift-ზე ტელეფონის გამო უარი უთხარით, minute-ის სტანდარტს კი აკმაყოფილებს" },
+  unq:     { t: "ძველი Unq.", c: "#5b21b6", bg: "#ede9fe",
+             d: "ადრე Unqualified იყო (პროფესიის გამო), ტელეფონი minute-ს ერგება — 12-02-ს გადმოვიდა minute-ში" },
   phonedoubt:{ t: "ტელეფონი ? ", c: "#854d0e", bg: "#fef9c3",
              d: "ანკეტაში ბუნდოვნად უწერია — ზარის დასაწყისში ზუსტი მოდელი დააზუსტეთ" },
 };
@@ -1834,6 +1837,7 @@ async function showDashboard() {
   // ველებს არ ელოდება, ამიტომ probeMount-ის შედეგზე აღარ ვკიდებთ
   probeMount().then(() => mountBadge());
   ordersBadge();
+  loadUnqFlag();   // სიის ⚠ ნიშნებსაც სჭირდება, არა მხოლოდ ფილტრს
   setTimeout(autoUnqualifySweep, 1200);
   setTimeout(autoRetireSweep, 2500);
 }
@@ -2973,6 +2977,19 @@ function unqNoteFields(note) {
   return d;
 }
 
+// პროფესიის ავტო-ფილტრის გადამრთველი — ბაზაში app_flags.unqualified_auto (60-ე SQL).
+// 2026-12-02-დან გამორთულია: minute-ისთვის ნებისმიერი პროფესია გამოდგება.
+// ტელეფონის ფილტრს (Phone Model Issue) არ ეხება. ცხრილი თუ არ არის — ჩართულად ითვლება.
+let UNQ_AUTO = true;
+async function loadUnqFlag() {
+  try {
+    const r = await fetch(`${SB_URL}/rest/v1/app_flags?select=enabled&key=eq.unqualified_auto`,
+      { headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` } });
+    if (r.ok) { const d = await r.json(); if (d.length) UNQ_AUTO = d[0].enabled !== false; }
+  } catch (e) {}
+  return UNQ_AUTO;
+}
+
 // → {level:"phone"|"hard"|"soft", status, cat, kw} ან null
 function unqCheck(l) {
   if (!l) return null;
@@ -2997,6 +3014,8 @@ function unqCheck(l) {
       else if (PH_NOMODEL.test(pm)) pending = { level:"soft", status:null, cat:"მოდელი დასაზუსტებელია", kw:pm };
     }
   }
+
+  if (!UNQ_AUTO) return pending;   // პროფესიის ფილტრი გამორთულია
 
   // 2. საქმიანობა — ყველა ლიდზე, სადაც ტექსტი არსებობს
   if (full.trim()) {
@@ -3043,9 +3062,13 @@ async function autoUnqualifySweep() {
   if (sessionStorage.getItem("sx_unq_sweep")) return;
   sessionStorage.setItem("sx_unq_sweep", "1");
   try {
+    await loadUnqFlag();
     const { data } = await sbGet("leads",
-      `select=id,name,note,status,priority,sphere_rank,phone_model&status=eq.${encodeURIComponent("New Lead")}&order=created_at.desc&limit=1000`);
-    const all = (data||[]).map(l => ({ l, r: unqCheck(l) })).filter(x => x.r && x.r.status);
+      `select=id,name,note,status,priority,sphere_rank,phone_model,program&status=eq.${encodeURIComponent("New Lead")}&order=created_at.desc&limit=1000`);
+    // minute-ს თავისი ტელეფონის სია აქვს (Pixel 6 იქ ვარგა, shift-ზე არა) და
+    // მას ბაზის ტრიგერი ამოწმებს — shift-ის ტელეფონის წესით minute-ის ლიდს ვერ ვჭრით
+    const all = (data||[]).map(l => ({ l, r: unqCheck(l) }))
+      .filter(x => x.r && x.r.status && !(x.l.program === "minute" && x.r.status === "Phone Model Issue"));
     // რობოტს თითო ლიდზე ერთი ცდა აქვს. თუ ოპერატორმა მერე ხელით დააბრუნა
     // New Lead-ზე, მისი გადაწყვეტილება რჩება — თორემ უსასრულოდ ვეკამათებით
     // და ლიდი ყოველ გახსნაზე უკან ვარდება.
