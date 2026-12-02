@@ -4290,8 +4290,13 @@ async function smsSend() {
     reasons[e.message] = (reasons[e.message] || 0) + 1;
   }
   btn.textContent = "გაგზავნა"; btn.disabled = false;
-  out.innerHTML = `<div style="color:var(--success);font-weight:700">✓ გაიგზავნა: ${sent}</div>`
-    + Object.entries(reasons).map(([k, v]) => `<div style="color:var(--danger)">✕ ${esc(k)}${v > 1 ? `: ${v}` : ""}</div>`).join("");
+  // გამეორება შეცდომა არ არის: ტექსტი უკვე მივიდა, სისტემამ მეორედ არ გაუშვა.
+  // ტექსტი სერვერის SMS_DUP-ს უნდა ემთხვეოდეს (netlify/functions/sms.mjs).
+  const DUP = "ეს ტექსტი ამ ლიდს ცოტა ხნის წინ უკვე გაეგზავნა — მეორედ არ გავაგზავნე";
+  out.innerHTML = (sent || !Object.keys(reasons).length ? `<div style="color:var(--success);font-weight:700">✓ გაიგზავნა: ${sent}</div>` : "")
+    + Object.entries(reasons).map(([k, v]) => k === DUP
+        ? `<div style="color:var(--warning,#f59e0b);font-weight:600">ℹ ${esc(k)}${v > 1 ? `: ${v}` : ""}</div>`
+        : `<div style="color:var(--danger)">✕ ${esc(k)}${v > 1 ? `: ${v}` : ""}</div>`).join("");
   smsHistory();
   if (SMS_MODE === "bulk" && sent) clearSelection();
 }

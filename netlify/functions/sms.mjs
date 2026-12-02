@@ -21,6 +21,8 @@ export const config = { path: "/api/sms" };
 const MAX_PER_CALL = 25;       // Netlify-ის ფუნქციას 10 წამი აქვს
 const AGENT_DAILY = 40;        // ოპერატორის დღის ლიმიტი — ხარჯის დაზღვევა
 const MAX_LEN = 480;           // ~7 ქართული SMS
+// CRM ამ ტექსტს ცნობს და შეცდომად არ აჩვენებს — შეცვლისას იქაც შეცვალე (SMS_DUP)
+const SMS_DUP = "ეს ტექსტი ამ ლიდს ცოტა ხნის წინ უკვე გაეგზავნა — მეორედ არ გავაგზავნე";
 
 const json = (o, status = 200) =>
   new Response(JSON.stringify(o, null, 1), { status, headers: { "Content-Type": "application/json; charset=utf-8" } });
@@ -73,7 +75,7 @@ async function send(u, ids, msg) {
     if (seenPhones.has(num)) { results.push({ id, ok: false, reason: "იგივე ნომერი უკვე გაიგზავნა" }); continue; }
     seenPhones.add(num);
     const text = fill(msg, l);
-    if (sentRecently.has(`${id}\n${text}`)) { results.push({ id, ok: false, reason: "ეს ტექსტი ახლახან გაეგზავნა" }); continue; }
+    if (sentRecently.has(`${id}\n${text}`)) { results.push({ id, ok: false, reason: SMS_DUP }); continue; }
     queue.push({ l, num, text });
   }
 
