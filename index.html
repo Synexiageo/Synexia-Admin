@@ -1463,8 +1463,10 @@ tr.selected-row td{background:var(--blue-dim2)!important;}
           <div class="d-grid">
             <div class="d-field"><label class="d-label">სამაგრი</label>
               <select class="d-select" id="dOrderModel" onchange="leadOrderPrice()">
-                <option value="standard">სტანდარტული</option>
-                <option value="ulanzi">Ulanzi</option>
+                <!-- სტანდარტულის მარაგი 2026-12-04-ს ამოიწურა: ძველი შეკვეთები რჩება, ახალი — მხოლოდ Ulanzi.
+                     დაბრუნებისას: disabled მოხსენი და MO_SOLDOUT-დან ამოიღე -->
+                <option value="standard" disabled>სტანდარტული — მარაგი ამოიწურა</option>
+                <option value="ulanzi">Ulanzi 29₾</option>
               </select>
             </div>
             <div class="d-field"><label class="d-label">ფასი (₾)</label><input type="number" class="d-input" id="dOrderPrice" min="0" step="1"></div>
@@ -2607,7 +2609,8 @@ function moAgentCell(o) {
 // ─── ლიდის ბარათი: საკურიერო შეკვეთის გაფორმება ─────────────────────────
 // ფასები საიტისაა (synexia.ge → index.html → MOUNTS) — იქ თუ შეიცვალა, აქაც შეცვალე.
 // ოპერატორს ფასის ხელით შეცვლა შეუძლია (მაგ. ფასდაკლება).
-const MO_PRICE = { standard: 15, ulanzi: 29 };
+const MO_PRICE = { standard: 15, ulanzi: 29 };   // standard ძველი შეკვეთების საჩვენებლად რჩება
+const MO_SOLDOUT = new Set(["standard"]);          // ახალ შეკვეთაზე აღარ აირჩევა (2026-12-04)
 
 async function loadLeadOrders(l) {
   const sec = document.getElementById("dOrderSection");
@@ -2636,7 +2639,7 @@ function leadOrderForm(open) {
   document.getElementById("dOrderOpenBtn").style.display = open ? "none" : "";
   if (!open) return;
   const l = currentLead || {};
-  document.getElementById("dOrderModel").value = "standard";
+  document.getElementById("dOrderModel").value = "ulanzi";
   leadOrderPrice();
   const city = document.getElementById("dCity").value || l.city || "";
   document.getElementById("dOrderAddress").value = city ? city + ", " : "";
@@ -2651,6 +2654,7 @@ async function leadOrderSave() {
   const l = currentLead, forId = currentId;
   if (!l || !forId) return;
   const model   = document.getElementById("dOrderModel").value;
+  if (MO_SOLDOUT.has(model)) { alert("სტანდარტული სამაგრის მარაგი ამოიწურა — შეკვეთა მხოლოდ Ulanzi-ზე (29₾)."); return; }
   const priceS  = document.getElementById("dOrderPrice").value.trim();
   const price   = Number(priceS);
   const address = document.getElementById("dOrderAddress").value.trim();
