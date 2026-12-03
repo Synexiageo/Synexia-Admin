@@ -173,6 +173,8 @@ tr.mt-overdue td{background:#fff7ed;}
 .mo-tab.on b,.mo-tab.hot b{background:var(--c);color:#fff;}
 .mo-tabs .mo-sep{width:1px;height:20px;background:var(--border);margin:0 4px;}
 .mo-tabs .mo-hint{font-size:12px;color:var(--text-dim);margin-left:6px;}
+.mo-models{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;}
+.mo-models .mo-chip{font-size:12.5px;padding:3px 9px;}
 .mo-table td{vertical-align:middle;padding:11px 9px;}
 .mo-table th{padding-left:9px;padding-right:9px;}
 .mo-table .mt-note{min-width:150px;}
@@ -1021,6 +1023,8 @@ tr.selected-row td{background:var(--blue-dim2)!important;}
         <!-- სტატუსის ღილაკები რაოდენობით — ფილტრიც ესაა -->
         <div id="moTabs" class="mo-tabs"></div>
         <div id="moSummary" style="display:none;padding:8px 16px;border-bottom:1px solid var(--border)"></div>
+        <!-- 💰 თანხები სამაგრების მიხედვით — მხოლოდ ადმინს -->
+        <div id="moMoney" style="display:none;padding:8px 16px;border-bottom:1px solid var(--border)"></div>
         <div class="table-scroll">
           <table class="mo-table">
             <thead><tr><th>როდის</th><th>კლიენტი</th><th>ტელეფონი</th><th>მისამართი · სამაგრი</th><th>სტატუსი</th><th>კომენტარი</th><th>ოპერატორი</th></tr></thead>
@@ -2182,14 +2186,15 @@ function moAgentParam() {
 // სტატუსის ღილაკები: რამდენია თითოში (პერიოდის, წყაროს და ოპერატორის ფილტრით)
 const MO_TABS = [["open", "⏳ მიმდინარე"], ["new", MO_LABEL.new], ["called", MO_LABEL.called], ["sent", MO_LABEL.sent],
                  ["delivered", MO_LABEL.delivered], ["cancelled", MO_LABEL.cancelled], ["", "ყველა"]];
-let MO_TAB_SEQ = 0, MO_TAB_N = null;
+let MO_TAB_SEQ = 0, MO_TAB_N = null, MO_TAB_ROWS = [];
 async function moTabs(refetch = true) {
   const box = document.getElementById("moTabs");
   if (!box) return;
   if (refetch) {
     const seq = ++MO_TAB_SEQ;
-    const rows = await sbGetAll("mount_orders", `select=status${MO_AGENT_READY ? moScope() + moAgentParam() : ""}&order=id`);
+    const rows = await sbGetAll("mount_orders", `select=status,model,price${MO_AGENT_READY ? moScope() + moAgentParam() : ""}&order=id`);
     if (seq !== MO_TAB_SEQ) return;
+    MO_TAB_ROWS = rows;
     MO_TAB_N = { "": rows.length, open: 0 };
     for (const o of rows) {
       MO_TAB_N[o.status] = (MO_TAB_N[o.status] || 0) + 1;
@@ -2204,7 +2209,70 @@ async function moTabs(refetch = true) {
     const hot = k === "new" && n.new > 0;
     return (i === 1 || i === 6 ? `<span class="mo-sep"></span>` : "")
       + `<button class="mo-tab mo-c-${k || "all"}${on ? " on" : ""}${hot ? " hot" : ""}" onclick="moPickTab('${k}')">${label} <b>${n[k] || 0}</b></button>`;
-  }).join("") + (searching ? `<span class="mo-hint">🔍 ძებნა ყველა სტატუსში</span>` : "");
+  }).join("") + (searching ? `<span class="mo-hint">🔍 ძებნა ყველა სტატუსში</span>` : "")
+    + moModelLine(searching ? "" : f);
+  moMoney();
+}
+
+// რომელი სამაგრი რამდენია — არჩეულ სტატუსში (ძებნისას ყველაში)
+const MO_MODEL_ORDER = ["standard", "ulanzi"];
+const moModelKey = o => o.model || "";
+const moModelName = k => k ? `${MO_MODEL[k] || esc(k)}${MO_PRICE[k] != null ? " " + MO_PRICE[k] + "₾" : ""}` : "მოდელი უცნობი";
+const moInTab = (o, f) => !f || (f === "open" ? o.status !== "delivered" && o.status !== "cancelled" : o.status === f);
+function moModelsOf(rows) {
+  const by = new Map();
+  for (const o of rows) by.set(moModelKey(o), [...(by.get(moModelKey(o)) || []), o]);
+  return [...by.entries()].sort((a, b) =>
+    (MO_MODEL_ORDER.indexOf(a[0]) + 1 || 99) - (MO_MODEL_ORDER.indexOf(b[0]) + 1 || 99));
+}
+function moModelLine(f) {
+  const list = moModelsOf(MO_TAB_ROWS.filter(o => moInTab(o, f)));
+  if (!list.length) return "";
+  return `<span class="mo-models">${list.map(([k, a]) => `<span class="mo-chip" title="${f ? "ამ ღილაკის შეკვეთებში" : "ყველა შეკვეთაში"}">📦 ${moModelName(k)} — <b>${a.length}</b></span>`).join("")}</span>`;
+}
+
+// 💰 ადმინისთვის: რამდენის შეკვეთაა, რამდენი ჩაბარდა (ფული მიღებულია), რამდენი ჯერ გზაშია.
+// ფასი შეკვეთიდან იკითხება — ფასდაკლება და ძველი ტარიფი სწორად ითვლება.
+const moGel = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + "₾";
+function moMoney() {
+  const box = document.getElementById("moMoney");
+  if (!box) return;
+  if (SESSION?.role !== "admin" || !MO_TAB_ROWS.length) { box.style.display = "none"; return; }
+  const price = o => Number(o.price ?? MO_PRICE[o.model] ?? 0) || 0;
+  const sum = a => { const r = { n: a.length, g: 0 }; a.forEach(o => r.g += price(o)); return r; };
+  const part = a => ({
+    all: sum(a.filter(o => o.status !== "cancelled")),
+    done: sum(a.filter(o => o.status === "delivered")),
+    open: sum(a.filter(o => o.status !== "delivered" && o.status !== "cancelled")),
+    lost: sum(a.filter(o => o.status === "cancelled")),
+  });
+  const rows = moModelsOf(MO_TAB_ROWS).map(([k, a]) => [moModelName(k), part(a)]);
+  const tot = part(MO_TAB_ROWS);
+  const cell = (x, color) => x.n
+    ? `<td style="text-align:right;padding:4px 12px;white-space:nowrap"><b style="${color ? "color:" + color : ""}">${moGel(x.g)}</b> <span style="color:var(--text-dim)">· ${x.n}</span></td>`
+    : `<td style="text-align:right;padding:4px 12px;color:var(--text-dim)">—</td>`;
+  const th = `style="text-align:right;padding:4px 12px;font-weight:600;color:var(--text-mid);white-space:nowrap"`;
+  const per = document.getElementById("moPeriod");
+  const perTxt = per && MO_AGENT_READY ? per.options[per.selectedIndex].text : "მთელი დრო";
+  box.style.display = "";
+  box.innerHTML = `<details class="mo-sum" ${localStorage.getItem("mo_money_closed") ? "" : "open"}
+      ontoggle="localStorage.setItem('mo_money_closed', this.open ? '' : '1')">
+    <summary>💰 თანხები — ${esc(perTxt)}
+      <span style="font-weight:500;color:var(--text-dim)">· შეკვეთილი ${moGel(tot.all.g)}, ჩაბარებული ${moGel(tot.done.g)} (ხედავს მხოლოდ ადმინი)</span></summary>
+    <div style="overflow-x:auto"><table style="font-size:12.5px;border-collapse:collapse;min-width:620px">
+      <thead><tr><th style="text-align:left;padding:4px 12px;font-weight:600;color:var(--text-mid)">სამაგრი</th>
+        <th ${th} title="ყველა შეკვეთა, გაუქმებულის გარდა">🛒 შეკვეთილი</th>
+        <th ${th} title="„✅ ჩაბარდა" — კურიერმა მიიტანა, ფული აღებულია">✅ ჩაბარდა (მიღებული)</th>
+        <th ${th} title="ახალი, დავურეკე, გაიგზავნა — ფული ჯერ მოსალოდნელია">⏳ ჯერ მოსალოდნელი</th>
+        <th ${th}>✖ გაუქმდა</th></tr></thead>
+      <tbody>${rows.map(([name, r]) => `<tr style="border-top:1px solid var(--border)">
+          <td style="padding:4px 12px;font-weight:600;white-space:nowrap">📦 ${name}</td>
+          ${cell(r.all)}${cell(r.done, "#047857")}${cell(r.open, "#2563eb")}${cell(r.lost, "#78716c")}</tr>`).join("")}
+        <tr style="border-top:2px solid var(--border2)"><td style="padding:4px 12px;font-weight:800">სულ</td>
+          ${cell(tot.all)}${cell(tot.done, "#047857")}${cell(tot.open, "#2563eb")}${cell(tot.lost, "#78716c")}</tr>
+      </tbody></table></div>
+    <div style="font-size:11.5px;color:var(--text-dim);margin-top:6px">ყოველ უჯრაში: თანხა · შეკვეთების რაოდენობა. „ჩაბარდა" მხოლოდ იმას ითვლის, რასაც ოპერატორმა „✅ ჩაბარდა" დაუსვა. პერიოდის, წყაროს და ოპერატორის ფილტრი აქაც მოქმედებს.</div>
+  </details>`;
 }
 function moPickTab(k) {
   document.getElementById("moFilter").value = k;
