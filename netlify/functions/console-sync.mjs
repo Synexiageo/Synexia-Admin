@@ -1,7 +1,8 @@
-// კონსოლი → CRM. 15 წუთში ერთხელ console.joinshift.com-ის v2 feed-ებს კითხულობს
+// კონსოლი → CRM. 5 წუთში ერთხელ console.joinshift.com-ის v2 feed-ებს კითხულობს
 // და ბაზაში წერს (SQL 63), რომ ფაილის ხელით ატვირთვა აღარ იყოს საჭირო.
 //
-//   • users    — „როგორ გამოიყურება ახლა": ყოველ ჯერზე თავიდან ბოლომდე იკითხება
+//   • users    — „როგორ გამოიყურება ახლა": საათში ერთხელ თავიდან ბოლომდე იკითხება
+//                (მთელი სია ~14 წამია — ყოველ გაშვებაზე სესიებს დროს აღარ უტოვებდა)
 //                → console_users (registered_at, status, phone…);
 //   • sessions — „რა მოხდა cursor-ის შემდეგ": მხოლოდ ახალი სესიები
 //                → console_sessions (duration_seconds, accepted_seconds). cursor console_feed_state-შია,
@@ -10,7 +11,7 @@
 // სტრიქონი მთლიანად `data` (jsonb) სვეტში ინახება: კონსოლი ველებს წინასწარი
 // გაფრთხილების გარეშე ამატებს და არცერთი არ უნდა დაიკარგოს.
 //
-// ბოლოს console_rebuild()-ს იძახებს: ოპერატორი ↔ ანკეტა ↔ ლიდი თავიდან ითვლება და ინახება (SQL 64, 66).
+// ბმებს (ოპერატორი ↔ ანკეტა ↔ ლიდი) ცალკე ფუნქცია ითვლის — console-match.mjs.
 //
 // ENV: SHIFT_CONSOLE_TOKEN — console.joinshift.com/api-tokens (shift_…; mops_ არ ვარგა)
 //      SB_SERVICE_KEY
@@ -20,10 +21,11 @@
 import { sbTable } from "../lib/bot.mjs";
 import { createHash } from "node:crypto";
 
-export const config = { schedule: "*/15 * * * *" };
+export const config = { schedule: "*/5 * * * *" };
 
 const BASE = "https://console.joinshift.com/api/v2/exports";
-const BUDGET_MS = 13_000;    // დაგეგმილ ფუნქციას 30 წამი აქვს; ბოლოს მატჩინგის დათვლას ~8 წამი სჭირდება
+const BUDGET_MS = 20_000;    // დაგეგმილ ფუნქციას 30 წამი აქვს — მარაგით ვჩერდებით
+const USERS_EVERY_MS = 55 * 60_000;   // users feed — საათში ერთხელ
 const MAX_CALLS = 24;        // კონსოლის ლიმიტი 30 გამოძახებაა წუთში ერთ ტოკენზე
 const CHUNK = 500;
 
@@ -40,6 +42,11 @@ const str = (v) => (v == null || v === "" ? null : String(v));
 const FEEDS = {
   users: {
     table: "console_users", incremental: false,
+    // სრული სია საათში ერთხელ საკმარისია; დანარჩენ გაშვებებზე დრო სესიებს რჩება
+    due: async () => {
+      const st = (await sbTable("console_feed_state?feed=eq.users&select=last_run"))?.[0];
+      return !st?.last_run || Date.now() - new Date(st.last_run).getTime() > USERS_EVERY_MS;
+    },
     row: (r) => ({
       id: pick(r, ["user_id", "id"]) || hash(r), data: r,
       first_name: str(r.first_name), last_name: str(r.last_name), phone: str(r.phone),
@@ -119,7 +126,8 @@ async function syncFeed(feed, token, ctx) {
   } catch (e) {
     // შეცვლილი ან სხვა feed-ის cursor: კონსოლი თავიდან დაწყებას ითხოვს. ჩაწერა upsert-ია, დუბლი არ გაჩნდება.
     const reset = e.code === "invalid_cursor" && def.incremental;
-    await saveState(feed, {
+    // შეწყვეტილი სრული სია „წაკითხულად" არ ითვლება — last_run არ იცვლება და შემდეგი გაშვება თავიდან ცდის
+    if (def.incremental || !(e instanceof Stop)) await saveState(feed, {
       ...(def.incremental ? { rows_total: total + got } : {}),
       ...(reset ? { cursor: null, rows_total: 0 } : {}),
       last_error: e instanceof Stop ? null : String(e.message).slice(0, 400),
@@ -129,7 +137,7 @@ async function syncFeed(feed, token, ctx) {
   }
 }
 
-export async function runConsoleSync() {
+export async function runConsoleSync({ forceUsers = false } = {}) {
   const token = process.env.SHIFT_CONSOLE_TOKEN;
   if (!token || !process.env.SB_SERVICE_KEY) return "console-sync: ENV ჯერ არ არის — არაფერს ვკითხულობ";
 
@@ -137,19 +145,11 @@ export async function runConsoleSync() {
   const out = [];
   for (const feed of Object.keys(FEEDS)) {
     if (ctx.stopped) break;
-    try { out.push(await syncFeed(feed, token, ctx)); }
-    catch (e) { out.push(`${feed}: ⚠ ${e.message}`); console.error("console-sync:", e.message); }
-  }
-  // ჩანართი მზა შედეგს კითხულობს (console_cache, SQL 66) — ახალი მონაცემით თავიდან ვითვლით.
-  // თუ SQL 66 ჯერ არ გაშვებულა, ფუნქცია არ არსებობს და ამას უბრალოდ ვტოვებთ.
-  try {
-    const r = await sbTable("rpc/console_rebuild", { method: "POST", body: "{}" });
-    out.push(r?.busy ? "match=busy" : `match=${r?.ms ?? "?"}ms`);
-  } catch (e) {
-    if (!/PGRST202|Could not find the function/.test(e.message)) {
-      out.push("match: ⚠ " + e.message.slice(0, 120));
-      console.error("console-sync rebuild:", e.message);
+    try {
+      if (FEEDS[feed].due && !forceUsers && !(await FEEDS[feed].due())) { out.push(`${feed}=skip`); continue; }
+      out.push(await syncFeed(feed, token, ctx));
     }
+    catch (e) { out.push(`${feed}: ⚠ ${e.message}`); console.error("console-sync:", e.message); }
   }
   return `console-sync: ${out.join(" ")}${ctx.stopped ? ` (${ctx.stopped})` : ""}`;
 }
