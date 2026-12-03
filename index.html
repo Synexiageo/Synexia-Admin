@@ -2222,16 +2222,34 @@ async function moTabs(refetch = true) {
 }
 
 // ─── კურიერის ფაილი ─────────────────────────────────────────────────────
-// მენეჯერი ტვირთავს კურიერის ცხრილს (.xlsx/.csv). სვეტების სახელებს არ ვეყრდნობით —
-// ყოველ სტრიქონში ვეძებთ ქართულ მობილურს და სტატუსის სიტყვას. მერე ნომრით ვპოულობთ
-// შეკვეთას და ჯერ ვაჩვენებთ, რა შეიცვლება; ბაზაში მხოლოდ „შენახვაზე" იწერება.
-const MO_RET_RE = /დაბრუნ|უარ|ვერ\s*ჩაბარ|არ\s*ჩაიბარ|არ\s*აიღო|return|refus|reject|cancel|გაუქმ/i;
-const MO_DEL_RE = /ჩაბარ|ჩაიბარა|მიწოდებ|მიეწოდა|გადაეცა|deliver|success/i;
+// მენეჯერი ტვირთავს საკურიეროს ცხრილს (.xlsx/.csv). „საკურიერო ბაზა (Onway)"-ში
+// ბევრი ფურცელია (ფორმა, შაბლონები, მიმოხილვა…) — სტატუსს მხოლოდ იმ ფურცლიდან
+// ვიღებთ, სადაც „ტელეფონი" და „სტატუსი" სვეტებია: ჯერ „ბაზა", თუ არა — Onway-ს
+// ექსპორტი. ერთ ნომერზე რამდენიმე სტრიქონი თუა, ბოლო (უახლესი) იმარჯვებს.
+// ჯერ ვაჩვენებთ, რა შეიცვლება; ბაზაში მხოლოდ „შენახვაზე" იწერება.
 let MO_COURIER = [];
+
+// სტატუსის ტექსტი → შეკვეთის სტატუსი. Onway-ს „შეკვეთის/აღების გაუქმება" ამანათის
+// გაუქმებაა (ხშირად ახლით იცვლება), არა მიმღების უარი — მას არ ვეხებით.
+function moCourierKind(t) {
+  t = String(t ?? "").trim();
+  if (!t || /გაუქმება|^ახალი|^შეავსე/i.test(t)) return null;
+  if (/(ვერ|არ)\s*ჩა(ი)?ბარ|დაბრუნ|უარი|return|refus/i.test(t)) return "cancelled";
+  if (/^ჩაბარ|ჩაიბარა|^delivered/i.test(t)) return "delivered";
+  if (/გზაშია|საწყობ|გაფორმებ|გატანილ|ხელმეორედ|ფილიალ|ასაღებ|ფიქსირდება|transit/i.test(t)) return "sent";
+  return null;
+}
+const MO_RANK = { new: 0, called: 1, sent: 2, delivered: 3, cancelled: 3 };
+// Excel ნომერს ხშირად რიცხვად ინახავს: „551318121.0" — ბოლო „.0" ჯერ მოვაშოროთ
+const moP9 = v => {
+  const m = String(v ?? "").trim().replace(/\.0+$/, "").replace(/[\s\-().+]/g, "").match(/(?:995)?(5\d{8})(?!\d)/);
+  return m ? m[1] : null;
+};
 
 function moCsvRows(text) {
   const rows = []; let row = [], cur = "", q = false;
-  const sep = (text.split("\n")[0].match(/;/g) || []).length > (text.split("\n")[0].match(/,/g) || []).length ? ";" : ",";
+  const first = text.split("\n")[0];
+  const sep = (first.match(/;/g) || []).length > (first.match(/,/g) || []).length ? ";" : ",";
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (q) { if (c === '"' && text[i + 1] === '"') { cur += '"'; i++; } else if (c === '"') q = false; else cur += c; }
@@ -2241,26 +2259,40 @@ function moCsvRows(text) {
     else cur += c;
   }
   if (cur || row.length) { row.push(cur); rows.push(row); }
-  return rows;
+  return rows.filter(r => r.some(v => String(v).trim()));
 }
-// ყოველი სტრიქონი → { phone (9 ციფრი), kind: delivered|returned|null, text }
-function moCourierParse(rows) {
-  const out = [];
+
+// ფურცლის სვეტები: ტელეფონი, სტატუსი, (არჩევითი) სახელი და თარიღი
+function moCourierCols(keys) {
+  const f = re => keys.find(k => re.test(k) && !/გამგზავნ/.test(k));
+  const phone = f(/ტელეფონ|phone|მობილ/i), status = f(/სტატუს|status/i);
+  return phone && status ? { phone, status, name: f(/სახელ|მიმღებ|name/i), date: f(/თარიღ|date/i) } : null;
+}
+// სტრიქონები → ერთი ჩანაწერი თითო ნომერზე
+function moCourierItems(list, c) {
+  const by = new Map();
+  list.forEach((r, i) => {
+    const phone = moP9(r[c.phone]);
+    if (!phone) return;
+    const raw = String(r[c.status] ?? "").trim();
+    const d = c.date ? String(r[c.date] ?? "") : "";
+    const prev = by.get(phone);
+    if (prev && d && prev.d && d < prev.d) return;   // ძველი ამანათი — უახლესი რჩება
+    by.set(phone, { phone, raw, to: moCourierKind(raw), name: c.name ? String(r[c.name] ?? "").trim() : "", d });
+  });
+  return [...by.values()];
+}
+// სათაურების გარეშე ცხრილი: ყოველ სტრიქონში ნომერი და სტატუსის სიტყვა
+function moCourierScan(rows) {
+  const by = new Map();
   for (const r of rows) {
-    const cells = (Array.isArray(r) ? r : Object.values(r)).map(v => String(v ?? "").trim()).filter(Boolean);
-    if (!cells.length) continue;
-    let phone = null;
-    for (const c of cells) {
-      const m = c.replace(/[\s\-().+]/g, "").match(/(?:995)?(5\d{8})(?!\d)/);
-      if (m) { phone = m[1]; break; }
-    }
+    const cells = r.map(v => String(v ?? "").trim()).filter(Boolean);
+    const phone = cells.map(moP9).find(Boolean);
     if (!phone) continue;
-    const st = cells.filter(c => MO_RET_RE.test(c) || MO_DEL_RE.test(c));
-    const t = st.join(" · ");
-    const kind = !t ? null : MO_RET_RE.test(t) ? "returned" : "delivered";
-    out.push({ phone, kind, text: t || cells.slice(0, 4).join(" · ") });
+    const raw = cells.find(x => moCourierKind(x)) || "";
+    by.set(phone, { phone, raw, to: moCourierKind(raw), name: "" });
   }
-  return out;
+  return [...by.values()];
 }
 
 async function moCourierFile(input) {
@@ -2270,15 +2302,20 @@ async function moCourierFile(input) {
   const box = document.getElementById("moCourier");
   box.style.display = ""; box.innerHTML = "⏳ ვკითხულობ ფაილს…";
   try {
-    let rows = [];
-    if (/\.csv$/i.test(file.name)) rows = moCsvRows(await file.text());
-    else {
+    let items = null, src = "";
+    if (/\.csv$/i.test(file.name)) {
+      const rows = moCsvRows(await file.text());
+      const head = (rows[0] || []).map(h => String(h).trim());
+      const c = moCourierCols(head);
+      if (c) items = moCourierItems(rows.slice(1).map(r => Object.fromEntries(head.map((h, i) => [h, r[i]]))), c);
+      else items = moCourierScan(rows);
+    } else {
       const sh = await xlsxSheets(file);
-      // xlsxSheets პირველ სტრიქონს სათაურად იყენებს; ფაილს სათაური თუ არ აქვს, პირველი
-      // შეკვეთა სათაურში აღმოჩნდება — ამიტომ სათაურებსაც ცალკე სტრიქონად ვამოწმებთ
-      for (const list of Object.values(sh)) { if (list.length) rows.push(Object.keys(list[0])); rows.push(...list); }
+      const cands = Object.entries(sh).map(([n, list]) => [n, list, list.length && moCourierCols(Object.keys(list[0]))]).filter(x => x[2]);
+      const pick = cands.find(x => x[0].trim() === "ბაზა") || cands.sort((a, b) => b[1].length - a[1].length)[0];
+      if (pick) { items = moCourierItems(pick[1], pick[2]); src = pick[0]; }
+      else items = moCourierScan(Object.values(sh).flatMap(list => list.length ? [Object.keys(list[0]), ...list.map(Object.values)] : []));
     }
-    const items = moCourierParse(rows);
     if (!items.length) throw new Error("ფაილში ქართული მობილურის ნომერი ვერ ვიპოვე");
 
     // შეკვეთები ნომრის ბოლო 9 ციფრით; ერთ ნომერზე რამდენიმე თუა — ჯერ ღია, მერე უახლესი
@@ -2286,55 +2323,59 @@ async function moCourierFile(input) {
     const byPhone = new Map();
     for (const o of orders) {
       const k = String(o.phone || "").replace(/\D/g, "").slice(-9);
-      if (!k) continue;
-      const a = byPhone.get(k) || []; a.push(o); byPhone.set(k, a);
+      if (k) byPhone.set(k, [...(byPhone.get(k) || []), o]);
     }
-    const seen = new Set();
     MO_COURIER = items.map(it => {
       const list = byPhone.get(it.phone) || [];
-      const o = list.find(x => x.status !== "delivered" && x.status !== "cancelled" && !seen.has(x.id)) || list.find(x => !seen.has(x.id)) || null;
-      if (o) seen.add(o.id);
-      const to = it.kind === "delivered" ? "delivered" : it.kind === "returned" ? "cancelled" : null;
-      const apply = !!(o && to && o.status !== to);
-      return { ...it, o, to, apply };
+      const o = list.find(x => x.status !== "delivered" && x.status !== "cancelled") || list[0] || null;
+      let apply = !!(o && it.to && o.status !== it.to), warn = "";
+      if (apply && it.to === "sent" && MO_RANK[o.status] >= 2) apply = false;          // უკან არ ვაბრუნებთ
+      if (apply && o.status === "delivered") { apply = false; warn = "CRM-ში ჩაბარებულია — შეამოწმე"; }
+      return { ...it, o, apply, warn };
     });
-    MO_COURIER.file = file.name;
+    MO_COURIER.file = file.name + (src ? ` → „${src}"` : "");
     moCourierRender();
   } catch (e) {
     box.innerHTML = `<span style="color:var(--danger)">⚠ ${esc(e.message)}</span> <button class="btn btn-outline" style="height:26px;padding:0 8px;margin-left:8px" onclick="moCourierClose()">დახურვა</button>`;
   }
 }
 
+const MO_TO_TXT = { delivered: `<b style="color:#047857">✅ ჩაბარდა</b>`, cancelled: `<b style="color:#b45309">↩ დაბრუნდა</b>`, sent: `<b style="color:#d97706">📦 გაიგზავნა</b>` };
 function moCourierRender() {
   const box = document.getElementById("moCourier");
   const L = MO_COURIER;
-  const nDel = L.filter(x => x.apply && x.to === "delivered").length;
-  const nRet = L.filter(x => x.apply && x.to === "cancelled").length;
-  const noOrder = L.filter(x => !x.o).length, noKind = L.filter(x => x.o && !x.to).length;
-  const same = L.filter(x => x.o && x.to && !x.apply).length;
-  const kindTxt = x => x.to === "delivered" ? `<b style="color:#047857">✅ ჩაბარდა</b>` : x.to === "cancelled" ? `<b style="color:#b45309">↩ დაბრუნდა</b>` : `<span style="color:var(--text-dim)">? სტატუსი ვერ ამოვიცანი</span>`;
-  const rows = L.map((x, i) => `<tr style="border-top:1px solid var(--border)${x.apply ? "" : ";opacity:.55"}">
-      <td style="padding:4px 8px"><input type="checkbox" ${x.apply ? "checked" : ""} ${x.o && x.to ? "" : "disabled"} onchange="MO_COURIER[${i}].apply=this.checked;moCourierRender()"></td>
+  const cnt = k => L.filter(x => x.apply && x.to === k).length;
+  const nDel = cnt("delivered"), nRet = cnt("cancelled"), nSent = cnt("sent"), nAll = nDel + nRet + nSent;
+  const matched = L.filter(x => x.o), noOrder = L.filter(x => !x.o);
+  // ცხრილში მხოლოდ ის, რაც იცვლება ან ყურადღებას ითხოვს; დანარჩენი — რიცხვით
+  const shown = matched.map((x, i) => [x, L.indexOf(x)]).filter(([x]) => x.o.status !== x.to && x.to && (x.apply || x.warn || !(x.to === "sent")));
+  const same = matched.filter(x => x.to && x.o.status === x.to).length;
+  const noKind = matched.filter(x => !x.to).length;
+  const rows = shown.map(([x, i]) => `<tr style="border-top:1px solid var(--border)${x.apply ? "" : ";opacity:.6"}">
+      <td style="padding:4px 8px"><input type="checkbox" ${x.apply ? "checked" : ""} onchange="MO_COURIER[${i}].apply=this.checked;moCourierRender()"></td>
+      <td style="padding:4px 8px">#${x.o.id} ${esc(x.o.name || x.name || "")}</td>
       <td style="padding:4px 8px;white-space:nowrap">${formatPhone(x.phone)}</td>
-      <td style="padding:4px 8px;max-width:260px;font-size:11.5px;color:var(--text-mid)">${esc(x.text.slice(0, 120))}</td>
-      <td style="padding:4px 8px">${x.o ? `#${x.o.id} ${esc(x.o.name || "")}` : `<span style="color:var(--danger)">შეკვეთა ვერ ვიპოვე</span>`}</td>
-      <td style="padding:4px 8px;white-space:nowrap">${x.o ? (MO_LABEL[x.o.status] || esc(x.o.status)) : ""}</td>
-      <td style="padding:4px 8px;white-space:nowrap">→ ${kindTxt(x)}${x.o && x.to && x.o.status === x.to ? ` <small style="color:var(--text-dim)">(უკვე ასეა)</small>` : ""}</td></tr>`).join("");
+      <td style="padding:4px 8px;font-size:11.5px;color:var(--text-mid)">${esc(x.raw)}</td>
+      <td style="padding:4px 8px;white-space:nowrap">${MO_LABEL[x.o.status] || esc(x.o.status)}</td>
+      <td style="padding:4px 8px;white-space:nowrap">→ ${MO_TO_TXT[x.to]}${x.warn ? ` <small style="color:var(--danger)">⚠ ${esc(x.warn)}</small>` : ""}</td></tr>`).join("");
   box.innerHTML = `
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px">
       <b>📄 ${esc(L.file || "")}</b>
-      <span style="font-size:12.5px">ფაილში ${L.length} ნომერი · შეიცვლება: <b style="color:#047857">✅ ${nDel} ჩაბარდა</b>, <b style="color:#b45309">↩ ${nRet} დაბრუნდა</b>
-        ${noOrder ? ` · <span style="color:var(--danger)">${noOrder} შეკვეთა ვერ ვიპოვე</span>` : ""}${noKind ? ` · ${noKind} სტატუსი ვერ ამოვიცანი` : ""}${same ? ` · ${same} უკვე ასეა` : ""}</span>
+      <span style="font-size:12.5px">ფაილში ${L.length} ადამიანი, აქედან CRM-ის შეკვეთა ${matched.length}-ს აქვს · შეიცვლება:
+        <b style="color:#047857">✅ ${nDel}</b> ჩაბარდა, <b style="color:#b45309">↩ ${nRet}</b> დაბრუნდა, <b style="color:#d97706">📦 ${nSent}</b> გაიგზავნა
+        ${same ? ` · ${same} უკვე ასეა` : ""}${noKind ? ` · ${noKind} ჯერ არ გაგზავნილა` : ""}</span>
       <span style="margin-left:auto;display:flex;gap:6px">
-        <button class="btn btn-primary" style="height:30px;padding:0 12px" ${nDel + nRet ? "" : "disabled"} onclick="moCourierSave(this)">✓ შენახვა (${nDel + nRet})</button>
+        <button class="btn btn-primary" style="height:30px;padding:0 12px" ${nAll ? "" : "disabled"} onclick="moCourierSave(this)">✓ შენახვა (${nAll})</button>
         <button class="btn btn-outline" style="height:30px;padding:0 10px" onclick="moCourierClose()">გაუქმება</button></span>
     </div>
-    <div style="max-height:340px;overflow:auto;background:var(--surface);border:1px solid var(--border);border-radius:8px">
+    ${rows ? `<div style="max-height:340px;overflow:auto;background:var(--surface);border:1px solid var(--border);border-radius:8px">
       <table style="font-size:12.5px;border-collapse:collapse;width:100%">
-        <thead><tr><th></th><th style="text-align:left;padding:4px 8px">ნომერი</th><th style="text-align:left;padding:4px 8px">ფაილში წერია</th>
-          <th style="text-align:left;padding:4px 8px">შეკვეთა</th><th style="text-align:left;padding:4px 8px">ახლა</th><th style="text-align:left;padding:4px 8px">გახდება</th></tr></thead>
-        <tbody>${rows}</tbody></table></div>
-    <div style="font-size:11.5px;color:var(--text-dim);margin-top:6px">შეკვეთას ნომრით ვპოულობ. „დაბრუნდა" შეკვეთა „✖ გაუქმდა"-ში გადადის და კომენტარს „↩ კურიერი: დაბრუნდა" ემატება. მონიშვნა მოხსენი, რომ რომელიმე არ შეიცვალოს.</div>`;
+        <thead><tr><th></th><th style="text-align:left;padding:4px 8px">შეკვეთა</th><th style="text-align:left;padding:4px 8px">ნომერი</th>
+          <th style="text-align:left;padding:4px 8px">ფაილში</th><th style="text-align:left;padding:4px 8px">ახლა</th><th style="text-align:left;padding:4px 8px">გახდება</th></tr></thead>
+        <tbody>${rows}</tbody></table></div>` : ""}
+    ${noOrder.length ? `<details style="margin-top:6px;font-size:12px"><summary style="cursor:pointer;color:var(--text-mid)">${noOrder.length} ადამიანს CRM-ში შეკვეთა არ აქვს (ძველი/უფასო გზავნილი ან მხოლოდ Google ფორმით შეკვეთილი) — არაფერი შეიცვლება</summary>
+      <div style="max-height:160px;overflow:auto;margin-top:4px;color:var(--text-mid)">${noOrder.map(x => `${esc(x.name || "—")} · ${formatPhone(x.phone)} · ${esc(x.raw || "—")}`).join("<br>")}</div></details>` : ""}
+    <div style="font-size:11.5px;color:var(--text-dim);margin-top:6px">შეკვეთას ნომრით ვპოულობ. „დაბრუნდა" შეკვეთა „✖ გაუქმდა"-ში გადადის და კომენტარს „↩ კურიერი: დაბრუნდა" ემატება. Onway-ს „შეკვეთის გაუქმებას" არ ვეხები — ეს ამანათის ხელახლა გაფორმებაა. მონიშვნა მოხსენი, რომ რომელიმე არ შეიცვალოს.</div>`;
 }
 function moCourierClose() { MO_COURIER = []; const b = document.getElementById("moCourier"); b.style.display = "none"; b.innerHTML = ""; }
 
@@ -2342,22 +2383,23 @@ async function moCourierSave(btn) {
   const todo = MO_COURIER.filter(x => x.apply && x.o && x.to);
   if (!todo.length) return;
   btn.disabled = true;
-  let ok = 0, fail = 0, del = 0, ret = 0;
+  const n = { delivered: 0, cancelled: 0, sent: 0 }; let fail = 0, i = 0;
   for (const x of todo) {
     const body = { status: x.to };
     if (x.to === "cancelled") body.note = [x.o.note, "↩ კურიერი: დაბრუნდა"].filter(Boolean).join(" · ");
-    btn.textContent = `⏳ ${ok + fail + 1} / ${todo.length}`;
-    if (await sbPatch("mount_orders", `id=eq.${encodeURIComponent(x.o.id)}`, body)) { ok++; x.to === "delivered" ? del++ : ret++; }
+    btn.textContent = `⏳ ${++i} / ${todo.length}`;
+    if (await sbPatch("mount_orders", `id=eq.${encodeURIComponent(x.o.id)}`, body)) n[x.to]++;
     else fail++;
   }
+  const sum = `✅ ${n.delivered} ჩაბარდა, ↩ ${n.cancelled} დაბრუნდა, 📦 ${n.sent} გაიგზავნა`;
   // ერთი ჩანაწერი ჟურნალში — ოპერატორის „📦 სამაგრის" სვეტს არ ზრდის
   await sbPost("activity_log", { timestamp: nowStr(), username: SESSION.username, display_name: SESSION.display_name,
-    action: "კურიერის ფაილი", detail: `${MO_COURIER.file}: ✅ ${del} ჩაბარდა, ↩ ${ret} დაბრუნდა${fail ? `, ${fail} ვერ შეინახა` : ""}` });
+    action: "კურიერის ფაილი", detail: `${MO_COURIER.file}: ${sum}${fail ? `, ${fail} ვერ შეინახა` : ""}` });
   const name = MO_COURIER.file;
   moCourierClose();
   const box = document.getElementById("moCourier");
   box.style.display = "";
-  box.innerHTML = `<b style="color:#047857">✓ ${esc(name)}: ✅ ${del} ჩაბარდა, ↩ ${ret} დაბრუნდა</b>${fail ? ` <span style="color:var(--danger)">· ${fail} ვერ შეინახა — სცადე თავიდან</span>` : ""}
+  box.innerHTML = `<b style="color:#047857">✓ ${esc(name)}: ${sum}</b>${fail ? ` <span style="color:var(--danger)">· ${fail} ვერ შეინახა — სცადე თავიდან</span>` : ""}
     <button class="btn btn-outline" style="height:26px;padding:0 8px;margin-left:8px" onclick="moCourierClose()">დახურვა</button>`;
   loadMountOrders();
 }
