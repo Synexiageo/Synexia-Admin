@@ -1,7 +1,8 @@
 // ავტომატური SMS — 5 წუთში ერთხელ sms_queue-ს (SQL 54) აგზავნის.
 //
-// რიგს ბაზის ტრიგერი ავსებს, როცა ლიდი შემოდის ან სტატუსი იცვლება
-// (New Lead, არ უპასუხა 1/2, Unqualified, Phone Model Issue).
+// რიგს ბაზის ტრიგერები ავსებს (SQL 62) — მხოლოდ ახალზე:
+//   • ლიდი ჩაიწერა (New Lead / Phone Model Issue) — სტატუსის შეცვლაზე არაფერი მიდის;
+//   • სამაგრის შეკვეთა ჩაიწერა (mount_orders) — რიგში order_id-ით, სტატუსი „შეკვეთა".
 // გაგზავნისას ვამოწმებთ, ლიდი ისევ იმ სტატუსზეა თუ არა — თუ ავტო-ფილტრმა
 // ახალი ლიდი უკვე Unqualified-ად მონიშნა, მისალმება აღარ მიდის.
 // ტექსტი sms_templates-იდან: auto_status + auto_segment ('home' = დიასახლისი და minute).
@@ -26,21 +27,39 @@ export async function runAutoSms({ force = false } = {}) {
   const h = tbilisiHour();
   if (!force && (h < DAY_FROM || h >= DAY_TO)) return `ღამეა (${h}:00) — ველოდებით`;
 
-  const queue = await sbTable(`sms_queue?select=id,lead_id,status&sent_at=is.null&skipped=is.null` +
+  const queue = await sbTable(`sms_queue?select=id,lead_id,order_id,status&sent_at=is.null&skipped=is.null` +
                               `&due_at=lte.${new Date().toISOString()}&order=id&limit=${BATCH}`);
   if (!queue?.length) return "რიგი ცარიელია";
 
-  const [leads, tpls] = await Promise.all([
-    sbTable(`leads?select=id,name,phone,status,segment,program&id=in.(${ids([...new Set(queue.map(q => q.lead_id))])})`),
+  const leadIds = [...new Set(queue.filter(q => q.lead_id).map(q => q.lead_id))];
+  const orderIds = [...new Set(queue.filter(q => q.order_id).map(q => q.order_id))];
+  const [leads, orders, tpls] = await Promise.all([
+    leadIds.length ? sbTable(`leads?select=id,name,phone,status,segment,program&id=in.(${ids(leadIds)})`) : [],
+    orderIds.length ? sbTable(`mount_orders?select=id,name,phone,status,lead_id&id=in.(${orderIds.join(",")})`) : [],
     sbTable(`sms_templates?select=body,auto_status,auto_segment,auto_on&auto_status=not.is.null`),
   ]);
   const byId = new Map((leads || []).map(l => [l.id, l]));
+  const orderById = new Map((orders || []).map(o => [String(o.id), o]));
   const tplFor = (status, seg) =>
     (tpls || []).find(t => t.auto_status === status && t.auto_segment === seg)
     || (tpls || []).find(t => t.auto_status === status && !t.auto_segment);
 
   const jobs = [];
   for (const q of queue) {
+    if (q.order_id) {
+      // შეკვეთა: ტექსტი „შეკვეთა"-ზე; გაუქმებულს აღარ ვუგზავნით
+      const o = orderById.get(String(q.order_id));
+      let why = null, t = null, num = null;
+      if (!o) why = "შეკვეთა აღარ არის";
+      else if (o.status === "cancelled") why = "შეკვეთა გაუქმდა";
+      else if (!(t = tplFor("შეკვეთა", null))) why = "ტექსტი არ არის";
+      else if (!t.auto_on) why = "ტექსტი გამორთულია";
+      else if (!(num = msisdn(o.phone))) why = "მობილური ნომერი არ არის";
+      if (why) { await mark(q.id, { skipped: why }); continue; }
+      // ჟურნალში ლიდის id-ით (საიტის შეკვეთას WEB-… აქვს), რომ ლიდის ბარათშიც გამოჩნდეს
+      jobs.push({ q, l: { id: o.lead_id || null }, num, text: fill(t.body, o) });
+      continue;
+    }
     const l = byId.get(q.lead_id);
     let why = null, t = null, num = null;
     if (!l) why = "ლიდი აღარ არის";
@@ -61,12 +80,13 @@ export async function runAutoSms({ force = false } = {}) {
       await sbTable("sms_log", { method: "POST", headers: { Prefer: "return=minimal" },
         body: JSON.stringify({ lead_id: l.id, phone: num, msg: text, sent_by: "auto", code: r.code, message_id: r.id, ok }) });
       await mark(q.id, ok ? { sent_at: new Date().toISOString() } : { skipped: r.text });
-      if (ok) {
+      if (ok && l.id) {
         sent++;
         await sbTable("activity_log", { method: "POST", headers: { Prefer: "return=minimal" },
           body: JSON.stringify({ timestamp: nowStr(), username: "auto", display_name: "ავტომატური SMS",
                                  action: "SMS", lead_id: l.id, detail: text }) }).catch(() => {});
-      } else failed++;
+      } else if (ok) sent++;
+      else failed++;
     }));
   }
   const msg = `sms-auto: sent=${sent} failed=${failed} skipped=${queue.length - jobs.length}${stop ? ` STOP: ${stop}` : ""}`;

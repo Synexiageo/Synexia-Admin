@@ -4210,9 +4210,14 @@ function smsPickTpl() {
   const auto = t && t.auto_status && SESSION.role === "admin";
   document.getElementById("smsAutoWrap").style.display = auto ? "" : "none";
   if (auto) {
+    // SQL 62: მხოლოდ ახალ ჩანაწერზე — სტატუსის შეცვლა SMS-ს არ აგზავნის
+    const when = t.auto_status === "შეკვეთა" ? "ახალ სამაგრის შეკვეთაზე (2 წუთში)"
+      : t.auto_status === "New Lead" ? "ახალ ლიდზე (10 წუთში, თუ ჯერ ისევ New Lead-ია)"
+      : t.auto_status === "Phone Model Issue" ? "ახალ ლიდზე, რომლის ტელეფონიც არ ერგება"
+      : `„${t.auto_status}"-ზე — ამჟამად არ იგზავნება, მხოლოდ ახალ ლიდზე და შეკვეთაზე მუშაობს`;
     document.getElementById("smsAutoInfo").textContent =
-      `⚙ იგზავნება, როცა სტატუსი ხდება „${t.auto_status}"` +
-      (t.auto_segment === "home" ? " (დიასახლისი და minute)" : "") + " — მხოლოდ ბოლო 14 დღის ლიდებზე, 10:00–21:00.";
+      `⚙ იგზავნება ${when}` + (t.auto_segment === "home" ? " (დიასახლისი და minute)" : "") +
+      ". New Lead-ში ხელით გადატანაზე არ იგზავნება. 10:00–21:00.";
     document.getElementById("smsAutoOn").checked = !!t.auto_on;
   }
   smsCount();
