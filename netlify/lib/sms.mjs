@@ -56,8 +56,10 @@ export function msisdn(phone) {
 // საქართველოს დრო CRM-ის ჟურნალისთვის (activity_log.timestamp ტექსტია)
 export const nowStr = () => new Date(Date.now() + 4 * 3600e3).toISOString().replace("T", " ").slice(0, 16);
 
-// „𝐔𝐳𝐚𝐢𝐫." → „Uzair": ჯერ ჩვეულებრივ ასოებად, მერე ბოლო წერტილი/მძიმე მოშორდეს
-const firstName = (n) => (smsSafe(n).split(/\s+/)[0] || "").replace(/[.,;:!?\-_*]+$/, "");
+// „𝐔𝐳𝐚𝐢𝐫." → „Uzair", „~aysel~" → „aysel": ჯერ ჩვეულებრივ ასოებად, მერე
+// სახელის თავში და ბოლოში რაც ასო არ არის (წერტილი, ტილდა, ვარსკვლავი…) მოშორდეს
+const firstName = (n) => (smsSafe(n).split(/\s+/).find(w => /\p{L}/u.test(w)) || "")
+  .replace(/^[^\p{L}]+|[^\p{L}]+$/gu, "");
 // {სახელი} → ლიდის სახელი; სახელი თუ არ აქვს, „მოგესალმებით !" → „მოგესალმებით!"
 export const fill = (msg, lead) =>
   smsSafe(msg).replace(/\{სახელი\}/g, firstName(lead.name))
