@@ -602,6 +602,9 @@ tr.selected-row td{background:var(--blue-dim2)!important;}
       <button class="nav-tab" id="mpTabBtn" onclick="switchTab('microps',this)" style="display:none">
         <svg viewBox="0 0 24 24"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>მიკროფსი
       </button>
+      <button class="nav-tab" id="consoleTabBtn" onclick="switchTab('console',this)" style="display:none">
+        <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>კონსოლი
+      </button>
       <button class="nav-tab" id="teamStatsTabBtn" onclick="switchTab('teamStats',this)" style="display:none">
         <svg viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>გუნდის სტატისტიკა
       </button>
@@ -1135,6 +1138,45 @@ tr.selected-row td{background:var(--blue-dim2)!important;}
             <th>თარიღი</th><th>წერდა</th><th>ჩაწერა</th><th>მიიღო</th><th>%</th>
             <th>დაკარგა</th><th>ღირებულება</th><th>60%-ზე დაბლა</th><th>ატვირთა</th>
           </tr></thead><tbody id="mpBody"></tbody></table>
+        </div>
+      </div>
+    </div>
+
+    <!-- კონსოლი — console.joinshift.com-იდან 15 წუთში ერთხელ (console-sync.mjs, SQL 63) -->
+    <div class="tab-panel" id="tabConsole">
+      <div class="stats-grid" style="grid-template-columns:repeat(4,1fr);max-width:760px;margin-bottom:16px">
+        <div class="stat-card blue"> <div class="stat-label">სულ ოპერატორი</div>   <div class="stat-value" id="csTotal">—</div></div>
+        <div class="stat-card">      <div class="stat-label">ბოლო 7 დღეში დაემატა</div><div class="stat-value" id="csNew">—</div></div>
+        <div class="stat-card">      <div class="stat-label">ჩაწერილი საათი</div>  <div class="stat-value" id="csRec">—</div></div>
+        <div class="stat-card green"><div class="stat-label">მიღებული საათი</div>  <div class="stat-value" id="csAcc">—</div></div>
+      </div>
+      <div class="toolbar" style="margin-bottom:14px">
+        <div class="tb-group" style="flex:1;min-width:220px">
+          <span class="tb-label">ძიება</span>
+          <input type="text" class="tb-input" id="csSearch" placeholder="სახელი, ტელეფონი, GM კოდი..." style="width:100%;height:34px" oninput="renderConsole()">
+        </div>
+        <div class="tb-group">
+          <span class="tb-label">სტატუსი</span>
+          <select class="tb-input" id="csStatus" style="height:34px" onchange="renderConsole()">
+            <option value="">ყველა</option>
+            <option value="active">active</option>
+            <option value="paused">paused</option>
+            <option value="banned">banned</option>
+            <option value="deleted">deleted</option>
+          </select>
+        </div>
+        <button class="btn-reset-sm" onclick="document.getElementById('csSearch').value='';document.getElementById('csStatus').value='';renderConsole()">გასუფთავება</button>
+      </div>
+      <div class="table-wrap">
+        <div class="table-header">
+          <div class="table-count">ოპერატორები: <span id="csCount">0</span> <span id="csSync" style="color:var(--text-dim);font-weight:400;margin-left:10px"></span></div>
+          <button class="btn btn-outline" onclick="loadConsole()" style="height:32px;padding:0 12px;font-size:12px">განახლება</button>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead><tr id="csHead"></tr></thead>
+            <tbody id="csBody"></tbody>
+          </table>
         </div>
       </div>
     </div>
@@ -1854,6 +1896,7 @@ async function showDashboard() {
   document.getElementById("regsTabBtn").style.display = seesRegistrations() ? "" : "none";
   document.getElementById("mpTabBtn").style.display = uploadsMicrops() ? "" : "none";
   loadLatePerms();
+  loadConsolePerm();
   document.getElementById("rgImportToggle").style.display = (SESSION.role === "admin") ? "" : "none";
   if (SESSION.role === "influencer") {
     // hide everything except the leads tab
@@ -1909,7 +1952,8 @@ function sessionFromUser(u) {
     can_edit_registrations: !!u.can_edit_registrations,
     can_assign_leads:       !!u.can_assign_leads,
     can_upload_microps:     !!u.can_upload_microps,
-    can_onboard:            !!u.can_onboard
+    can_onboard:            !!u.can_onboard,
+    can_see_console:        !!u.can_see_console
   };
 }
 
@@ -1917,6 +1961,23 @@ function sessionFromUser(u) {
  *  ბაზაზე მთელ მოთხოვნას ჩააგდებდა. აქ უარესი შემთხვევა — უფლება არ ჩანს.
  *  ორივეს ერთად ვთხოვთ, ჩავარდნაზე კი მხოლოდ ძველ სვეტს — თორემ ახალი
  *  სვეტის არქონა მიკროფსის ჩანართსაც დამალავდა. */
+/** კონსოლის ჩანართი მხოლოდ can_see_console ალმით ჩანს — admin როლი არ კმარა.
+ *  აქ მხოლოდ ღილაკი ჩნდება; მონაცემს crm_console() იმავე ალმით თვითონ ამოწმებს. */
+function seesConsole() { return !!SESSION && !!SESSION.can_see_console; }
+async function loadConsolePerm() {
+  const btn = document.getElementById("consoleTabBtn");
+  if (btn) btn.style.display = seesConsole() ? "" : "none";
+  if (!SESSION || !SESSION.username) return;
+  try {
+    const { data } = await sbGet("users",
+      `username=eq.${encodeURIComponent(SESSION.username)}&select=can_see_console`);
+    if (!Array.isArray(data) || !data.length) return;      // სვეტი ჯერ არ არის (SQL 63) — დამალული რჩება
+    SESSION.can_see_console = !!data[0].can_see_console;
+    sessionStorage.setItem("sx_session", JSON.stringify(SESSION));
+    if (btn) btn.style.display = seesConsole() ? "" : "none";
+  } catch (e) { /* ოფლაინი — ძველი სესიით ვაგრძელებთ */ }
+}
+
 async function loadLatePerms() {
   if (!SESSION || !SESSION.username) return;
   const read = async cols => {
@@ -2876,6 +2937,7 @@ function switchTab(name, btn) {
   if (name === "calls" && !seesTeamStats()) return;
   if (name === "regs" && !seesRegistrations()) return;
   if (name === "microps" && !uploadsMicrops()) return;
+  if (name === "console" && !seesConsole()) return;
   document.querySelectorAll(".tab-panel").forEach(p=>p.classList.remove("active"));
   document.querySelectorAll(".nav-tab").forEach(b=>b.classList.remove("active"));
   document.getElementById("tab"+name.charAt(0).toUpperCase()+name.slice(1)).classList.add("active");
@@ -2889,6 +2951,7 @@ function switchTab(name, btn) {
   if (name==="mount")      loadMountTab(1);
   if (name==="microps")    loadMicrops();
   if (name==="calls")      loadCalls();
+  if (name==="console")    loadConsole();
 }
 function refreshCurrent() {
   if (currentTab==="leads")           loadLeads(currentPage);
@@ -2899,6 +2962,7 @@ function refreshCurrent() {
   else if (currentTab==="mount")      loadMountTab(mountPage);
   else if (currentTab==="microps")    loadMicrops();
   else if (currentTab==="calls")      loadCalls();
+  else if (currentTab==="console")    loadConsole();
 }
 
 // ── HELPERS ──────────────────────────────
@@ -5927,6 +5991,109 @@ async function loadMicrops() {
   } catch (e) {
     body.innerHTML = `<tr><td colspan="9" style="text-align:center;padding:30px;color:var(--danger)">⚠ ${esc(e.message)}</td></tr>`;
   }
+}
+
+// ── კონსოლი ──────────────────────────────
+// console_users + console_sessions-ის ჯამი ერთ მოთხოვნაში (crm_console, SQL 63).
+let csRows = [], csSort = { key: "registered_at", dir: -1 };
+
+const CS_COLS = [
+  { key: "name",             h: "სახელი" },
+  { key: "phone",            h: "ტელეფონი" },
+  { key: "gm_code",          h: "GM" },
+  { key: "registered_at",    h: "დაემატა" },
+  { key: "status",           h: "სტატუსი" },
+  { key: "lifecycle_stage",  h: "ეტაპი" },
+  { key: "sessions",         h: "სესია",         num: true },
+  { key: "recorded_seconds", h: "ჩაწერა (სთ)",   num: true },
+  { key: "accepted_seconds", h: "მიიღეს (სთ)",   num: true },
+  { key: "pct",              h: "%",             num: true },
+  { key: "last_recorded_at", h: "ბოლო ჩაწერა" },
+];
+const CS_STATUS_COLOR = { active: "var(--success)", paused: "var(--text-dim)", banned: "var(--danger)", deleted: "var(--danger)" };
+const CS_MAX = 500;   // ეკრანზე; ჯამები ყოველთვის სრულ სიაზეა
+
+const csHours = sec => (sec / 3600).toFixed(1);
+// თარიღი თბილისის დროით: 2026-12-03 14:05
+const csWhen = ts => ts ? new Date(ts).toLocaleString("sv-SE", { timeZone: "Asia/Tbilisi" }).slice(0, 16) : "";
+
+async function loadConsole() {
+  if (!seesConsole()) return;
+  const body = document.getElementById("csBody");
+  const span = CS_COLS.length;
+  body.innerHTML = `<tr class="loading-row"><td colspan="${span}"><div class="dot-spin"><span></span><span></span><span></span></div></td></tr>`;
+  const fail = t => { body.innerHTML = `<tr><td colspan="${span}" style="text-align:center;padding:30px;color:var(--danger)">⚠ ${esc(t)}</td></tr>`; };
+  try {
+    const r = await authRpc("crm_console", { p_token: crmToken() });
+    if (r.missing) return fail("ბაზაში კონსოლის ცხრილები ჯერ არ არის — Supabase-ში 63-ე SQL უნდა გაეშვას.");
+    const out = r.data || {};
+    if (!out.ok) return fail(out.reason === "auth" ? "ამ გვერდის ნახვის უფლება არ გაქვთ. თუ ახლახან დაგემატათ — გამოდით და ხელახლა შედით." : "ვერ ჩაიტვირთა");
+    csRows = (out.rows || []).map(x => {
+      const rec = +x.recorded_seconds || 0, acc = +x.accepted_seconds || 0;
+      return { ...x, recorded_seconds: rec, accepted_seconds: acc, sessions: +x.sessions || 0,
+               name: `${x.first_name || ""} ${x.last_name || ""}`.trim(),
+               pct: rec ? Math.round(acc / rec * 100) : null };
+    });
+    const st = (out.state || []).reduce((m, s) => (m[s.feed] = s, m), {});
+    const err = (out.state || []).map(s => s.last_error).filter(Boolean)[0];
+    const last = st.sessions?.last_run || st.users?.last_run;
+    document.getElementById("csSync").innerHTML = err
+      ? `<span style="color:var(--danger)">⚠ სინქრონიზაცია: ${esc(err)}</span>`
+      : last ? `განახლდა ${esc(csWhen(last))}` : "ჯერ არ განახლებულა";
+    renderConsole();
+  } catch (e) { fail(e.message); }
+}
+
+function csSortBy(key) {
+  csSort = { key, dir: csSort.key === key ? -csSort.dir : (CS_COLS.find(c => c.key === key)?.num ? -1 : 1) };
+  renderConsole();
+}
+
+function renderConsole() {
+  const q = document.getElementById("csSearch").value.trim().toLowerCase();
+  const qd = q.replace(/\D/g, "");
+  const st = document.getElementById("csStatus").value;
+  let rows = csRows.filter(r =>
+    (!st || r.status === st) &&
+    (!q || r.name.toLowerCase().includes(q) || (r.gm_code || "").toLowerCase().includes(q)
+        || (qd.length >= 3 && (r.phone || "").replace(/\D/g, "").includes(qd))));
+
+  const { key, dir } = csSort;
+  rows.sort((a, b) => {
+    const x = a[key], y = b[key];
+    if (x == null || x === "") return (y == null || y === "") ? 0 : 1;   // ცარიელი ყოველთვის ბოლოში
+    if (y == null || y === "") return -1;
+    return (typeof x === "number" ? x - y : String(x).localeCompare(String(y))) * dir;
+  });
+
+  const weekAgo = Date.now() - 7 * 86400e3;
+  document.getElementById("csTotal").textContent = rows.length;
+  document.getElementById("csNew").textContent   = rows.filter(r => r.registered_at && new Date(r.registered_at) >= weekAgo).length;
+  document.getElementById("csRec").textContent   = Math.round(rows.reduce((s, r) => s + r.recorded_seconds, 0) / 3600).toLocaleString("ka-GE");
+  document.getElementById("csAcc").textContent   = Math.round(rows.reduce((s, r) => s + r.accepted_seconds, 0) / 3600).toLocaleString("ka-GE");
+  document.getElementById("csCount").textContent = rows.length > CS_MAX ? `${rows.length} (ნაჩვენებია პირველი ${CS_MAX})` : rows.length;
+
+  document.getElementById("csHead").innerHTML = CS_COLS.map(c =>
+    `<th style="cursor:pointer;white-space:nowrap" onclick="csSortBy('${c.key}')">${c.h}${key === c.key ? (dir > 0 ? " ↑" : " ↓") : ""}</th>`).join("");
+
+  const body = document.getElementById("csBody");
+  if (!rows.length) {
+    body.innerHTML = `<tr><td colspan="${CS_COLS.length}" style="text-align:center;padding:30px;color:var(--text-dim)">${csRows.length ? "არაფერი მოიძებნა" : "მონაცემი ჯერ არ შემოსულა"}</td></tr>`;
+    return;
+  }
+  body.innerHTML = rows.slice(0, CS_MAX).map(r => `<tr>
+    <td style="font-weight:600">${esc(r.name) || "—"}</td>
+    <td>${esc(r.phone)}</td>
+    <td>${esc(r.gm_code)}</td>
+    <td class="td-date">${esc(csWhen(r.registered_at))}</td>
+    <td style="color:${CS_STATUS_COLOR[r.status] || ""}">${esc(r.status)}</td>
+    <td>${esc(r.lifecycle_stage)}</td>
+    <td>${r.sessions || ""}</td>
+    <td>${r.recorded_seconds ? csHours(r.recorded_seconds) : ""}</td>
+    <td style="font-weight:700">${r.accepted_seconds ? csHours(r.accepted_seconds) : ""}</td>
+    <td style="color:${r.pct == null ? "" : r.pct >= 80 ? "var(--success)" : r.pct >= 65 ? "" : "var(--danger)"}">${r.pct == null ? "" : r.pct + "%"}</td>
+    <td class="td-date">${esc(csWhen(r.last_recorded_at))}</td>
+  </tr>`).join("");
 }
 
 // ── ანკეტის შესწორება ────────────────────
