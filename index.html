@@ -6080,9 +6080,11 @@ async function loadConsole() {
     const st = (out.state || []).reduce((m, s) => (m[s.feed] = s, m), {});
     const err = (out.state || []).map(s => s.last_error).filter(Boolean)[0];
     const last = st.sessions?.last_run || st.users?.last_run;
+    // built_at — როდის დაითვალა ბმები ბოლოს (SQL 66); ძველ ბაზაზე ეს ველი არ მოდის
+    const built = out.built_at ? ` · ბმები დათვლილია ${esc(csWhen(out.built_at).slice(11))}` : "";
     document.getElementById("csSync").innerHTML = err
       ? `<span style="color:var(--danger)">⚠ სინქრონიზაცია: ${esc(err)}</span>`
-      : last ? `განახლდა ${esc(csWhen(last))}` : "ჯერ არ განახლებულა";
+      : (last ? `განახლდა ${esc(csWhen(last))}` : "ჯერ არ განახლებულა") + built;
     renderConsole();
   } catch (e) { fail(e.message); }
 }
@@ -6102,6 +6104,7 @@ const csLinkBtn = (r, label) =>
 
 // ანკეტა: პროგრამა, თარიღი და რით დაება. დაუბმელზე — სავარაუდო სახელით ან „მიბმა"
 function csRegCell(r) {
+  if (r._pending) return `<td class="td-date">${esc(r._pending)}</td>`;
   if (!r.reg_count) {
     if (r.cand_reg_id) {
       return `<td><span style="color:#b45309;font-weight:600" title="სახელი და გვარი ემთხვევა — ნომერი და ფოსტა არა">სავარაუდო:</span> ` +
@@ -6114,10 +6117,11 @@ function csRegCell(r) {
   }
   const progs = String(r.reg_programs || "").split(", ").map(p => CS_PROGRAM[p] || p).join(" + ");
   return `<td style="cursor:pointer" onclick="openCsLink('${esc(r.id)}')" title="${esc(r.reg_name)}${r.reg_count > 1 ? " · " + r.reg_count + " ანკეტა" : ""}">` +
-    `${esc(progs)}${csHow(r.reg_match)}<div class="td-date">${esc(csWhen(r.reg_at).slice(0, 10))}</div></td>`;
+    `${esc(progs) || esc(r.reg_name) || "ანკეტა"}${csHow(r.reg_match)}<div class="td-date">${esc(csWhen(r.reg_at).slice(0, 10))}</div></td>`;
 }
 // ლიდი: სტატუსი და აგენტი; დაჭერით ლიდის ბარათი იხსნება
 function csLeadCell(r) {
+  if (r._pending) return `<td class="td-date">…</td>`;
   if (!r.lead_id) return `<td><span style="color:var(--text-dim)">—</span>${csLinkBtn(r, "მიბმა")}</td>`;
   return `<td style="cursor:pointer" onclick="openModal('${esc(r.lead_id)}')" title="${esc(r.lead_name)}">` +
     `<span style="color:var(--blue);font-weight:600">${esc(r.lead_status) || "ლიდი"}</span>${csHow(r.lead_match)}` +
@@ -6125,22 +6129,48 @@ function csLeadCell(r) {
 }
 
 // ── ხელით მიბმა ──
-let csLinkUser = null, csSearchTimer = null;
+let csLinkUser = null, csSearchTimer = null, csLastSearch = { regs: [], leads: [] };
 
-async function csSetLink(userId, regId, leadId) {
+// შენახვის მერე სტრიქონი მაშინვე იცვლება ეკრანზე; სრული გადათვლა (7-8 წმ) ფონზე მიდის,
+// რომ რამდენიმე ადამიანის ზედიზედ მიბმა ლოდინის გარეშე შეიძლებოდეს.
+async function csSetLink(userId, regId, leadId, picked) {
   try {
     const r = await authRpc("crm_console_link", { p_token: crmToken(), p_user_id: userId, p_registration_id: regId, p_lead_id: leadId });
     const out = r.data || {};
     if (r.missing || !out.ok) { alert(out.reason === "auth" ? "ამის უფლება არ გაქვთ." : "ვერ შეინახა" + (out.reason ? ` (${out.reason})` : "")); return false; }
-    await loadConsole();
+    const row = csRows.find(x => x.id === userId);
+    if (row) {
+      const p = picked || {};
+      if (regId == null && leadId == null) row._pending = "მოიხსნა — გადაითვლება";
+      if (regId != null) Object.assign(row, { reg_count: Math.max(1, row.reg_count), reg_id: regId, reg_match: "manual",
+        reg_name: p.name || row.reg_name, reg_programs: p.program || row.reg_programs, reg_at: p.created_at || row.reg_at,
+        cand_reg_id: null });
+      if (leadId != null) Object.assign(row, { lead_id: leadId, lead_match: "manual",
+        lead_name: p.name || row.lead_name, lead_status: p.status || row.lead_status, lead_agent: p.assigned_to || null });
+      renderConsole();
+    }
+    csRebuildSoon();
     return true;
   } catch (e) { alert("ვერ შეინახა: " + e.message); return false; }
+}
+let csRebuildTimer = null, csRebuilding = false, csRebuildAgain = false;
+function csRebuildSoon() { clearTimeout(csRebuildTimer); csRebuildTimer = setTimeout(csRebuild, 4000); }
+async function csRebuild() {
+  if (csRebuilding) { csRebuildAgain = true; return; }
+  csRebuilding = true;
+  try {
+    const r = await authRpc("crm_console_rebuild", { p_token: crmToken() });
+    // ფანჯარა თუ ღიაა ან ახალი მიბმა მოდის, სიას ახლა არ ვცვლით — შემდეგი გადათვლა მოიტანს
+    if (!r.missing && r.data && r.data.ok && !csLinkUser && !csRebuildAgain && currentTab === "console") await loadConsole();
+  } catch (e) { /* 15 წუთში სინქრონიზაცია მაინც გადათვლის */ }
+  csRebuilding = false;
+  if (csRebuildAgain) { csRebuildAgain = false; csRebuildSoon(); }
 }
 function csConfirmCand(userId) {
   const r = csRows.find(x => x.id === userId);
   if (!r || !r.cand_reg_id) return;
   if (!confirm(`კონსოლი: ${r.name} · ${r.phone || ""}\nანკეტა: ${r.cand_reg_name} · ${r.cand_reg_phone || ""}\n\nერთი და იგივე ადამიანია?`)) return;
-  csSetLink(userId, r.cand_reg_id, null);
+  csSetLink(userId, r.cand_reg_id, null, { name: r.cand_reg_name });
 }
 
 function openCsLink(userId) {
@@ -6173,6 +6203,7 @@ async function csLinkSearch() {
     if (csLinkUser !== user || document.getElementById("csLinkQ").value.trim() !== q) return;   // ძველი პასუხი
     const out = r.data || {};
     if (r.missing || !out.ok) { box.innerHTML = `<div style="color:var(--danger);padding:10px 0">⚠ ძიება ვერ მოხერხდა</div>`; return; }
+    csLastSearch = { regs: out.regs || [], leads: out.leads || [] };
     const row = (main, sub, onclick) =>
       `<div onclick="${onclick}" style="display:flex;justify-content:space-between;gap:12px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;margin-bottom:6px;cursor:pointer">` +
       `<span style="font-weight:600">${main}</span><span class="td-date">${sub}</span></div>`;
@@ -6190,7 +6221,8 @@ async function csLinkSearch() {
 async function csPickLink(regId, leadId) {
   const u = csLinkUser;
   if (!u) return;
-  if (await csSetLink(u.id, regId, leadId)) closeCsLink();
+  const picked = regId != null ? csLastSearch.regs.find(x => +x.id === +regId) : csLastSearch.leads.find(x => x.id === leadId);
+  if (await csSetLink(u.id, regId, leadId, picked)) closeCsLink();
 }
 async function csClearLink() {
   const u = csLinkUser;
@@ -6244,7 +6276,7 @@ function renderConsole() {
 
   const body = document.getElementById("csBody");
   if (!rows.length) {
-    body.innerHTML = `<tr><td colspan="${cols.length}" style="text-align:center;padding:30px;color:var(--text-dim)">${csRows.length ? "არაფერი მოიძებნა" : "მონაცემი ჯერ არ შემოსულა"}</td></tr>`;
+    body.innerHTML = `<tr><td colspan="${cols.length}" style="text-align:center;padding:30px;color:var(--text-dim)">${csRows.length ? "არაფერი მოიძებნა" : "მონაცემი ჯერ არ არის — პირველი დათვლა სინქრონიზაციის შემდეგ გამოჩნდება (15 წუთამდე)"}</td></tr>`;
     return;
   }
   body.innerHTML = rows.slice(0, CS_MAX).map(r => `<tr>

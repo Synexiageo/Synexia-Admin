@@ -10,6 +10,8 @@
 // სტრიქონი მთლიანად `data` (jsonb) სვეტში ინახება: კონსოლი ველებს წინასწარი
 // გაფრთხილების გარეშე ამატებს და არცერთი არ უნდა დაიკარგოს.
 //
+// ბოლოს console_rebuild()-ს იძახებს: ოპერატორი ↔ ანკეტა ↔ ლიდი თავიდან ითვლება და ინახება (SQL 64, 66).
+//
 // ENV: SHIFT_CONSOLE_TOKEN — console.joinshift.com/api-tokens (shift_…; mops_ არ ვარგა)
 //      SB_SERVICE_KEY
 // ⚠️ ტოკენი მხოლოდ კონსოლს ეგზავნება. კონსოლი ნებისმიერ ზედმეტ query პარამეტრზე
@@ -21,7 +23,7 @@ import { createHash } from "node:crypto";
 export const config = { schedule: "*/15 * * * *" };
 
 const BASE = "https://console.joinshift.com/api/v2/exports";
-const BUDGET_MS = 20_000;    // დაგეგმილ ფუნქციას 30 წამი აქვს — მარაგით ვჩერდებით
+const BUDGET_MS = 13_000;    // დაგეგმილ ფუნქციას 30 წამი აქვს; ბოლოს მატჩინგის დათვლას ~8 წამი სჭირდება
 const MAX_CALLS = 24;        // კონსოლის ლიმიტი 30 გამოძახებაა წუთში ერთ ტოკენზე
 const CHUNK = 500;
 
@@ -137,6 +139,17 @@ export async function runConsoleSync() {
     if (ctx.stopped) break;
     try { out.push(await syncFeed(feed, token, ctx)); }
     catch (e) { out.push(`${feed}: ⚠ ${e.message}`); console.error("console-sync:", e.message); }
+  }
+  // ჩანართი მზა შედეგს კითხულობს (console_cache, SQL 66) — ახალი მონაცემით თავიდან ვითვლით.
+  // თუ SQL 66 ჯერ არ გაშვებულა, ფუნქცია არ არსებობს და ამას უბრალოდ ვტოვებთ.
+  try {
+    const r = await sbTable("rpc/console_rebuild", { method: "POST", body: "{}" });
+    out.push(r?.busy ? "match=busy" : `match=${r?.ms ?? "?"}ms`);
+  } catch (e) {
+    if (!/PGRST202|Could not find the function/.test(e.message)) {
+      out.push("match: ⚠ " + e.message.slice(0, 120));
+      console.error("console-sync rebuild:", e.message);
+    }
   }
   return `console-sync: ${out.join(" ")}${ctx.stopped ? ` (${ctx.stopped})` : ""}`;
 }
