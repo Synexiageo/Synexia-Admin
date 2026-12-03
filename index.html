@@ -163,6 +163,40 @@ select.mt-in.no_answer{color:#be123c;font-weight:700;}
 .mt-note{width:100%;min-width:180px;}
 tr.mt-overdue td{background:#fff7ed;}
 .mt-by{font-size:10.5px;color:var(--text-dim);white-space:nowrap;}
+/* სამაგრის შეკვეთები — ყოველ სტატუსს თავისი ფერი აქვს (--c) */
+.mo-c-new{--c:#dc2626}.mo-c-called{--c:#2563eb}.mo-c-sent{--c:#d97706}.mo-c-delivered{--c:#16a34a}.mo-c-cancelled{--c:#78716c}.mo-c-open{--c:#7c3aed}.mo-c-all{--c:#1c1c1c}
+.mo-tabs{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:10px 16px;border-bottom:1px solid var(--border);}
+.mo-tab{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 6px 0 12px;border-radius:999px;border:1.5px solid var(--border);background:var(--surface);font-family:inherit;font-size:13px;font-weight:600;color:var(--text-mid);cursor:pointer;transition:border-color .15s,background .15s;}
+.mo-tab:hover{border-color:var(--c);}
+.mo-tab b{min-width:24px;padding:2px 7px;border-radius:999px;background:var(--bg2);color:var(--text);font-size:12px;text-align:center;}
+.mo-tab.on{border-color:var(--c);background:color-mix(in srgb,var(--c) 9%,var(--surface));color:var(--c);}
+.mo-tab.on b,.mo-tab.hot b{background:var(--c);color:#fff;}
+.mo-tabs .mo-sep{width:1px;height:20px;background:var(--border);margin:0 4px;}
+.mo-tabs .mo-hint{font-size:12px;color:var(--text-dim);margin-left:6px;}
+.mo-table td{vertical-align:middle;padding:11px 9px;}
+.mo-table th{padding-left:9px;padding-right:9px;}
+.mo-table .mt-note{min-width:150px;}
+.mo-table tr.mo-row td:first-child{box-shadow:inset 4px 0 0 var(--c);}
+.mo-table tr.mo-row.mo-c-new{background:color-mix(in srgb,var(--c) 5%,transparent);}
+.mo-table tr.mo-row.mo-c-cancelled td{opacity:.55;}
+.mo-when{white-space:nowrap;font-size:12.5px;color:var(--text-mid);}
+.mo-when small{display:block;font-size:11px;color:var(--text-dim);}
+.mo-wait{display:inline-block;margin-top:3px;padding:1px 6px;border-radius:5px;background:#fee2e2;color:#b91c1c;font-size:11px;font-weight:700;}
+.mo-name{font-weight:700;font-size:14px;}
+.mo-chips{display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;max-width:300px;}
+.mo-chip{display:inline-flex;align-items:center;gap:3px;padding:1px 7px;border-radius:6px;background:var(--bg2);font-size:11.5px;color:var(--text-mid);white-space:nowrap;}
+.mo-chip.bad{background:#fee2e2;color:#b91c1c;font-weight:600;}
+.mo-chip.warn{background:#fef3c7;color:#92400e;font-weight:600;}
+.mo-work{margin-top:3px;font-size:11.5px;color:var(--text-dim);max-width:300px;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer;}
+.mo-work.open{display:block;}
+.mo-phone{font-size:14px;font-weight:600;white-space:nowrap;}
+.mo-addr{font-size:12.5px;color:var(--text);max-width:220px;}
+.mo-model{display:inline-block;margin-top:4px;padding:1px 8px;border-radius:6px;background:#ecfdf5;color:#047857;font-size:12px;font-weight:600;white-space:nowrap;}
+select.mo-st{font-weight:700;border-color:var(--c);color:var(--c);background:color-mix(in srgb,var(--c) 8%,var(--surface));min-width:124px;}
+.mo-op{font-size:12.5px;white-space:nowrap;}
+.mo-op small{display:block;font-size:11px;color:var(--text-dim);margin-top:2px;}
+.mo-sum summary{cursor:pointer;font-size:12.5px;font-weight:700;padding:2px 0;user-select:none;}
+.mo-sum[open] summary{margin-bottom:6px;}
 .mt-card{cursor:pointer;}
 .stats-grid.mt-stats{grid-template-columns:repeat(auto-fit,minmax(150px,1fr));}
 tr.mt-retnew td{background:#fef2f2;}
@@ -960,7 +994,7 @@ tr.selected-row td{background:var(--blue-dim2)!important;}
     <div class="tab-panel" id="tabOrders">
       <div id="moSection" class="table-wrap">
         <div class="table-header">
-          <div class="table-count">🛒 სამაგრის შეკვეთები: <span id="moCount">0</span></div>
+          <div style="font-size:15px;font-weight:700">🛒 სამაგრის შეკვეთები <span style="font-size:12.5px;font-weight:500;color:var(--text-dim)">· სიაში <span id="moCount">0</span></span></div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <input type="search" class="tb-input" id="moSearch" placeholder="🔍 სახელი, ტელეფონი, მისამართი…"
                    oninput="moSearchTyped()" onkeydown="if(event.key==='Enter'){clearTimeout(MO_T);loadMountOrders();}"
@@ -980,23 +1014,17 @@ tr.selected-row td{background:var(--blue-dim2)!important;}
             <select class="tb-select mo-agent-only" id="moAgent" onchange="loadMountOrders()" style="height:30px;display:none">
               <option value="">ყველა ოპერატორი</option>
             </select>
-            <select class="tb-select" id="moFilter" onchange="loadMountOrders()" style="height:30px">
-              <option value="open">მიმდინარე</option>
-              <option value="">ყველა</option>
-              <option value="new">🆕 ახალი</option>
-              <option value="called">📞 დავურეკე</option>
-              <option value="sent">📦 გაიგზავნა</option>
-              <option value="delivered">✅ ჩაბარდა</option>
-              <option value="cancelled">✖ გაუქმდა</option>
-            </select>
-            <button class="btn btn-outline" onclick="loadMountOrders()" style="height:30px;padding:0 10px">↻</button>
+            <input type="hidden" id="moFilter" value="open">
+            <button class="btn btn-outline" onclick="loadMountOrders()" style="height:30px;padding:0 10px" title="განახლება">↻</button>
           </div>
         </div>
-        <div id="moSummary" style="display:none;padding:10px 16px;border-bottom:1px solid var(--border)"></div>
+        <!-- სტატუსის ღილაკები რაოდენობით — ფილტრიც ესაა -->
+        <div id="moTabs" class="mo-tabs"></div>
+        <div id="moSummary" style="display:none;padding:8px 16px;border-bottom:1px solid var(--border)"></div>
         <div class="table-scroll">
-          <table>
-            <thead><tr><th>#</th><th>როდის</th><th>სახელი</th><th>ტელეფონი</th><th>მისამართი</th><th>სამაგრი</th><th>ვის ეთვლება</th><th>სტატუსი</th><th>კომენტარი</th><th>ბოლოს შეცვალა</th></tr></thead>
-            <tbody id="moBody"><tr class="loading-row"><td colspan="10"><div class="dot-spin"><span></span><span></span><span></span></div></td></tr></tbody>
+          <table class="mo-table">
+            <thead><tr><th>როდის</th><th>კლიენტი</th><th>ტელეფონი</th><th>მისამართი · სამაგრი</th><th>სტატუსი</th><th>კომენტარი</th><th>ოპერატორი</th></tr></thead>
+            <tbody id="moBody"><tr class="loading-row"><td colspan="7"><div class="dot-spin"><span></span><span></span><span></span></div></td></tr></tbody>
           </table>
         </div>
       </div>
@@ -2015,12 +2043,46 @@ async function probeOrderReg() {
   return MO_REG_READY;
 }
 const MO_PHONE = { ok: ["✅", "ტელეფონი გამოდგება"], maybe: ["🤔", "ტელეფონი დასაზუსტებელია"], no: ["❌", "ტელეფონი არ გამოდგება"] };
+// reg_note: „სფერო: … | სამუშაო: … | მობილური: … | წყარო: ig | link_in_bio" —
+// მნიშვნელობაში შეიძლება თვითონ „|" ერიოს, ამიტომ „გასაღები:"-ს გარეშე ნაწილი წინას ეწებება
+function moRegParse(s) {
+  const out = {}; let last = null;
+  for (const part of String(s || "").split(" | ")) {
+    const m = part.match(/^([^:|]{1,20}):\s*(.*)$/);
+    if (m) { last = m[1].trim(); out[last] = m[2].trim(); }
+    else if (last) out[last] += " | " + part;
+  }
+  return out;
+}
+// რეგისტრაციის მონაცემები მოკლე ჭიპებად; გრძელი „სამუშაო" ერთ ხაზზე, დაჭერით იშლება
 function moRegInfo(o) {
   if (!o.reg_note && !o.phone_ok) return "";
-  const p = MO_PHONE[o.phone_ok];
-  return `<div style="font-size:11.5px;color:var(--text-dim);margin-top:3px;max-width:320px;white-space:normal">`
-    + (p ? `<span title="${p[1]}">${p[0]}</span> ` : "")
-    + esc(o.reg_note || "") + `</div>`;
+  const r = moRegParse(o.reg_note), p = MO_PHONE[o.phone_ok];
+  const chips = [];
+  const mob = r["მობილური"];
+  if (mob || p) chips.push(`<span class="mo-chip${o.phone_ok === "no" ? " bad" : o.phone_ok === "maybe" ? " warn" : ""}" title="${p ? p[1] : ""}">📱 ${esc(mob || "")} ${p ? p[0] : ""}</span>`);
+  if (r["სფერო"]) chips.push(`<span class="mo-chip" title="სფერო">💼 ${esc(r["სფერო"])}</span>`);
+  if (r["დასაქმება"] && r["დასაქმება"] !== "ფიზიკური პირი") chips.push(`<span class="mo-chip warn" title="დასაქმება">${esc(r["დასაქმება"])}</span>`);
+  if (r["წყარო"]) chips.push(`<span class="mo-chip" title="საიდან მოვიდა">↗ ${esc(r["წყარო"])}</span>`);
+  const work = r["სამუშაო"] || (Object.keys(r).length ? "" : o.reg_note || "");
+  return (chips.length ? `<div class="mo-chips">${chips.join("")}</div>` : "")
+    + (work ? `<div class="mo-work" title="${esc(work)}" onclick="this.classList.toggle('open')">${esc(work)}</div>` : "");
+}
+
+// „დღეს 21:57", „გუშინ 14:05", „12-01 09:30"
+function moWhen(ts) {
+  const s = fmtTime(ts) || "";
+  const d = s.slice(0, 10), t = s.slice(11, 16), today = geToday();
+  const y = new Date(new Date(today + "T00:00:00Z").getTime() - 864e5).toISOString().slice(0, 10);
+  return d === today ? `დღეს ${t}` : d === y ? `გუშინ ${t}` : `${d.slice(5)} ${t}`;
+}
+// რამდენი ხანია ახალი შეკვეთა ზარს ელოდება
+function moWait(o) {
+  if (o.status !== "new" || !o.created_at) return "";
+  const m = Math.floor((Date.now() - new Date(o.created_at).getTime()) / 60000);
+  if (m < 30) return "";
+  const txt = m < 60 ? `${m} წთ` : m < 1440 ? `${Math.floor(m / 60)} სთ` : `${Math.floor(m / 1440)} დღე`;
+  return `<span class="mo-wait" title="ამდენი ხანია ზარს ელოდება">⏰ ${txt}</span>`;
 }
 
 // პერიოდი თბილისის დროით (+04:00) — „დღეს" შუაღამიდან ითვლება, არა UTC-დან
@@ -2083,7 +2145,7 @@ async function loadMountOrders() {
   if (!(await probeMountOrders())) {
     document.getElementById("moCount").textContent = 0;
     document.getElementById("moBody").innerHTML =
-      `<tr><td colspan="10" style="text-align:center;color:var(--danger);padding:22px">⚠ შეკვეთების ცხრილი ბაზიდან ვერ წაიკითხა</td></tr>`;
+      `<tr><td colspan="7" style="text-align:center;color:var(--danger);padding:22px">⚠ შეკვეთების ცხრილი ბაზიდან ვერ წაიკითხა</td></tr>`;
     return;
   }
   const ag = await probeOrderAgent();
@@ -2097,12 +2159,10 @@ async function loadMountOrders() {
   else if (f === "open") p += `&status=in.${MO_OPEN}`;
   else if (f)           p += `&status=eq.${encodeURIComponent(f)}`;
   if (ag) {
-    p += moScope();
-    const a = document.getElementById("moAgent").value;
-    if (a === "__none") p += "&agent=is.null";
-    else if (a)         p += `&agent=eq.${encodeURIComponent(a)}`;
+    p += moScope() + moAgentParam();
     moSummary();
   }
+  moTabs();
 
   const { data, count } = await sbGet("mount_orders", p);
   MO_ROWS.clear();
@@ -2110,8 +2170,47 @@ async function loadMountOrders() {
   document.getElementById("moCount").textContent = count || 0;
   document.getElementById("moBody").innerHTML = (data && data.length)
     ? data.map(moRow).join("")
-    : `<tr><td colspan="10" style="text-align:center;color:var(--text-dim);padding:22px">${q ? "ვერაფერი მოიძებნა" : "შეკვეთა არ არის"}</td></tr>`;
+    : `<tr><td colspan="7" style="text-align:center;color:var(--text-dim);padding:22px">${q ? "ვერაფერი მოიძებნა" : "შეკვეთა არ არის"}</td></tr>`;
   ordersBadge();
+}
+
+function moAgentParam() {
+  const a = MO_AGENT_READY ? document.getElementById("moAgent")?.value : "";
+  return a === "__none" ? "&agent=is.null" : a ? `&agent=eq.${encodeURIComponent(a)}` : "";
+}
+
+// სტატუსის ღილაკები: რამდენია თითოში (პერიოდის, წყაროს და ოპერატორის ფილტრით)
+const MO_TABS = [["open", "⏳ მიმდინარე"], ["new", MO_LABEL.new], ["called", MO_LABEL.called], ["sent", MO_LABEL.sent],
+                 ["delivered", MO_LABEL.delivered], ["cancelled", MO_LABEL.cancelled], ["", "ყველა"]];
+let MO_TAB_SEQ = 0, MO_TAB_N = null;
+async function moTabs(refetch = true) {
+  const box = document.getElementById("moTabs");
+  if (!box) return;
+  if (refetch) {
+    const seq = ++MO_TAB_SEQ;
+    const rows = await sbGetAll("mount_orders", `select=status${MO_AGENT_READY ? moScope() + moAgentParam() : ""}&order=id`);
+    if (seq !== MO_TAB_SEQ) return;
+    MO_TAB_N = { "": rows.length, open: 0 };
+    for (const o of rows) {
+      MO_TAB_N[o.status] = (MO_TAB_N[o.status] || 0) + 1;
+      if (o.status !== "delivered" && o.status !== "cancelled") MO_TAB_N.open++;
+    }
+  }
+  const n = MO_TAB_N || {};
+  const f = document.getElementById("moFilter").value;
+  const searching = !!moQuery();
+  box.innerHTML = MO_TABS.map(([k, label], i) => {
+    const on = !searching && f === k;
+    const hot = k === "new" && n.new > 0;
+    return (i === 1 || i === 6 ? `<span class="mo-sep"></span>` : "")
+      + `<button class="mo-tab mo-c-${k || "all"}${on ? " on" : ""}${hot ? " hot" : ""}" onclick="moPickTab('${k}')">${label} <b>${n[k] || 0}</b></button>`;
+  }).join("") + (searching ? `<span class="mo-hint">🔍 ძებნა ყველა სტატუსში</span>` : "");
+}
+function moPickTab(k) {
+  document.getElementById("moFilter").value = k;
+  const s = document.getElementById("moSearch");
+  if (s) s.value = "";
+  loadMountOrders();
 }
 
 // ვის რამდენი შეკვეთა აქვს არჩეულ პერიოდში — ბონუსის დასათვლელად.
@@ -2150,8 +2249,12 @@ async function moSummary() {
   const th = `style="text-align:right;padding:4px 10px;font-weight:600;color:var(--text-mid);white-space:nowrap"`;
   const td = `style="text-align:right;padding:4px 10px"`;
   box.style.display = "";
-  box.innerHTML = `
-    <div style="font-size:12.5px;font-weight:700;margin-bottom:6px">👩‍💼 ვის რამდენი შეკვეთა აქვს — ${esc(per.options[per.selectedIndex].text)}</div>
+  // ბონუსის ცხრილი ჩაკეცილია, რომ სიას ადგილი არ წაართვას; გახსნილობა ახსოვს
+  const ops = list.filter(([k]) => k).length;
+  box.innerHTML = `<details class="mo-sum" ${localStorage.getItem("mo_sum_open") ? "open" : ""}
+      ontoggle="localStorage.setItem('mo_sum_open', this.open ? '1' : '')">
+    <summary>👩‍💼 ვის რამდენი შეკვეთა აქვს — ${esc(per.options[per.selectedIndex].text)}
+      <span style="font-weight:500;color:var(--text-dim)">· ${ops} ოპერატორი (ბონუსისთვის)</span></summary>
     <div style="overflow-x:auto"><table style="font-size:12.5px;border-collapse:collapse;min-width:520px">
       <thead><tr><th style="text-align:left;padding:4px 10px;font-weight:600;color:var(--text-mid)">ოპერატორი</th>
         <th ${th}>სულ</th><th ${th} title="ოპერატორმა ზარზე თვითონ გააფორმა">📞 თვითონ</th><th ${th} title="საიტზე შეუკვეთეს, ოპერატორმა დაამუშავა">🌐 საიტიდან</th>
@@ -2163,7 +2266,7 @@ async function moSummary() {
           <td ${td}><b>${s.all}</b></td><td ${td}>${n(s.crm)}</td><td ${td}>${n(s.site)}</td>
           <td ${td}><b style="color:#34d399">${n(s.delivered)}</b></td><td ${td}>${n(s.open)}</td><td ${td}>${n(s.cancelled)}</td>
         </tr>`).join("")}</tbody>
-    </table></div>`;
+    </table></div></details>`;
 }
 function moPickAgent(k) {
   const sel = document.getElementById("moAgent");
@@ -2175,31 +2278,27 @@ function moPickAgent(k) {
 // ფასი ყოველთვის შეკვეთიდან იკითხება, არა აქაურ სიიდან — ტარიფის შეცვლის
 // შემდეგ ძველ შეკვეთას ის ფასი უნდა შერჩეს, რომლითაც მაშინ შეუკვეთეს.
 const MO_MODEL = { standard: "სტანდარტული", ulanzi: "Ulanzi" };
-function moModel(o) {
-  if (!o.model) return `<span style="color:var(--text-dim)">—</span>`;
-  const name = MO_MODEL[o.model] || esc(o.model);
-  const gf = o.price == null ? "" : ` <b style="color:#34d399">${esc(String(o.price))}₾</b>`;
-  return `<span style="font-size:12.5px">${name}${gf}</span>`;
-}
 
-function moRow(o, i) {
+function moRow(o) {
   const id = esc(String(o.id));
-  const isNew = o.status === "new";
   const opt = v => `<option value="${v}" ${o.status === v ? "selected" : ""}>${MO_LABEL[v]}</option>`;
-  return `<tr${isNew ? ' style="background:rgba(220,38,38,.05)"' : ""}>
-    <td class="td-date">${i + 1}</td>
-    <td class="td-date">${fmtTime(o.created_at)}</td>
-    <td><span class="td-name">${esc(o.name)}</span>${moRegInfo(o)}</td>
-    <td class="td-phone">${formatPhone(o.phone)}${copyBtn(o.phone)}</td>
-    <td style="font-size:12.5px;color:var(--text-mid);max-width:260px">${esc(o.address)}</td>
-    <td style="white-space:nowrap">${moModel(o)}</td>
-    <td class="mo-agent" style="font-size:12.5px;white-space:nowrap">${moAgentCell(o)}</td>
-    <td><select class="mt-in" onchange="moSave('${id}','status',this.value,this)">
+  const model = o.model ? `<span class="mo-model">${MO_MODEL[o.model] || esc(o.model)}${o.price != null ? " · " + esc(String(o.price)) + "₾" : ""}</span>` : "";
+  return `<tr class="mo-row mo-c-${esc(o.status || "new")}">
+    <td class="mo-when">${moWhen(o.created_at)}<small>#${id}</small>${moWait(o)}</td>
+    <td><div class="mo-name">${esc(o.name)}</div>${moRegInfo(o)}</td>
+    <td class="mo-phone">${formatPhone(o.phone)}${copyBtn(o.phone)}</td>
+    <td><div class="mo-addr">${esc(o.address)}</div>${model}</td>
+    <td><select class="mt-in mo-st mo-c-${esc(o.status || "new")}" onchange="moSave('${id}','status',this.value,this)">
       ${opt("new")}${opt("called")}${opt("sent")}${opt("delivered")}${opt("cancelled")}</select></td>
     <td><input type="text" class="mt-in mt-note" value="${esc(o.note || "")}" placeholder="კომენტარი…"
          onchange="moSave('${id}','note',this.value.trim(),this)"></td>
-    <td class="mt-by">${o.handled_by ? esc(o.handled_by) : ""}</td>
+    <td class="mo-op mo-agent">${moOpCell(o)}</td>
   </tr>`;
+}
+// ვის ეთვლება (ბონუსი) და, თუ სხვაა, ვინ შეცვალა ბოლოს
+function moOpCell(o) {
+  const last = o.handled_by && o.handled_by !== o.agent ? `<small>ბოლოს: ${esc(o.handled_by)}</small>` : "";
+  return `<span title="ვის ეთვლება ეს შეკვეთა">${moAgentCell(o)}</span>${last}`;
 }
 
 async function moSave(id, field, value, el) {
@@ -2226,14 +2325,17 @@ async function moSave(id, field, value, el) {
   MO_ROWS.set(id, row);
   const tr = el.closest("tr");
   if (tr) {
-    tr.style.background = row.status === "new" ? "rgba(220,38,38,.05)" : "";
-    const by = tr.querySelector(".mt-by");
-    if (by) by.textContent = body.handled_by || "";
+    const c = "mo-c-" + (row.status || "new");
+    tr.className = "mo-row " + c;
+    const st = tr.querySelector("select.mo-st");
+    if (st) st.className = st.className.replace(/\bmo-c-\S+/, c);
+    const w = tr.querySelector(".mo-wait");
+    if (w && row.status !== "new") w.remove();
     const ag = tr.querySelector(".mo-agent");
-    if (ag) ag.innerHTML = moAgentCell(row);
+    if (ag) ag.innerHTML = moOpCell(row);
   }
   ordersBadge();
-  if (MO_AGENT_READY && field === "status") moSummary();
+  if (field === "status") { moTabs(); if (MO_AGENT_READY) moSummary(); }
 }
 
 function moAgentCell(o) {
