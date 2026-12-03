@@ -1173,13 +1173,15 @@ tr.selected-row td{background:var(--blue-dim2)!important;}
             <option value="noreg">ანკეტის გარეშე</option>
             <option value="noreg_rec">ანკეტის გარეშე, მაგრამ წერს</option>
             <option value="nolead">ლიდის გარეშე</option>
+            <option value="cand">სავარაუდო — დასადასტურებელი</option>
+            <option value="manual">ხელით მიბმული</option>
           </select>
         </div>
         <button class="btn-reset-sm" onclick="document.getElementById('csSearch').value='';document.getElementById('csStatus').value='';document.getElementById('csLink').value='';renderConsole()">გასუფთავება</button>
       </div>
       <div class="table-wrap">
         <div class="table-header">
-          <div class="table-count">ოპერატორები: <span id="csCount">0</span> <span id="csSync" style="color:var(--text-dim);font-weight:400;margin-left:10px"></span></div>
+          <div class="table-count">ოპერატორები: <span id="csCount">0</span> <span id="csLinkSum" style="color:var(--text-mid);font-weight:400;margin-left:10px"></span> <span id="csSync" style="color:var(--text-dim);font-weight:400;margin-left:10px"></span></div>
           <button class="btn btn-outline" onclick="loadConsole()" style="height:32px;padding:0 12px;font-size:12px">განახლება</button>
         </div>
         <div class="table-scroll">
@@ -1398,6 +1400,27 @@ tr.selected-row td{background:var(--blue-dim2)!important;}
 </div>
 
 <!-- ანკეტის შესწორება -->
+<div class="modal-overlay" id="csLinkOverlay" onclick="if(event.target===this)closeCsLink()">
+  <div class="modal" style="max-width:600px">
+    <div class="modal-head">
+      <div>
+        <div class="modal-name">ხელით მიბმა</div>
+        <div class="modal-meta" id="csLinkWho"></div>
+      </div>
+      <button class="btn-del" onclick="closeCsLink()" style="font-size:18px">✕</button>
+    </div>
+    <div style="padding:16px 28px 20px;overflow-y:auto">
+      <div id="csLinkNow" style="font-size:13px;color:var(--text-mid);margin-bottom:12px"></div>
+      <input type="text" class="tb-input" id="csLinkQ" placeholder="სახელი, გვარი, ტელეფონი ან პირადი ნომერი" style="width:100%;height:38px" oninput="csLinkSearchSoon()">
+      <div id="csLinkRes" style="margin-top:6px;min-height:80px"></div>
+    </div>
+    <div style="padding:14px 28px 20px;border-top:1px solid var(--border);display:flex;gap:8px;justify-content:flex-end;align-items:center">
+      <button class="btn btn-danger" id="csLinkClear" onclick="csClearLink()" style="margin-right:auto;display:none">ხელით მიბმის მოხსნა</button>
+      <button class="btn btn-outline" onclick="closeCsLink()">დახურვა</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="regEditOverlay" onclick="if(event.target===this)closeRegEdit()">
   <div class="modal" style="max-width:560px">
     <div class="modal-head">
@@ -6064,19 +6087,115 @@ async function loadConsole() {
   } catch (e) { fail(e.message); }
 }
 
-// ანკეტა: პროგრამა და თარიღი; ელ-ფოსტით ნაპოვნს ✉ აქვს, რადგან ნომერი არ ემთხვევა
+// რით დაება — პატარა ნიშნები უჯრაში
+const CS_HOW = {
+  phone: ["☎", "ტელეფონით"], email: ["✉", "ელ-ფოსტით"], username: ["@", "იუზერნეიმით"],
+  pid: ["🪪", "პირადი ნომრით (იმავე ადამიანის სხვა ანკეტა)"], manual: ["✋", "ხელით მიბმული"],
+  registration: ["📄", "ანკეტიდან"], reg_phone: ["☎", "ანკეტის ტელეფონით"],
+};
+const csHow = v => String(v || "").split(", ").filter(Boolean).map(h => {
+  const [icon, tip] = CS_HOW[h] || [h, h];
+  return `<span title="${esc(tip)}" style="margin-left:4px;cursor:help">${icon}</span>`;
+}).join("");
+const csLinkBtn = (r, label) =>
+  `<button class="btn-reset-sm" style="height:22px;padding:0 8px;font-size:11px;margin-left:6px" onclick="event.stopPropagation();openCsLink('${esc(r.id)}')">${label}</button>`;
+
+// ანკეტა: პროგრამა, თარიღი და რით დაება. დაუბმელზე — სავარაუდო სახელით ან „მიბმა"
 function csRegCell(r) {
-  if (!r.reg_count) return `<td style="color:var(--danger);font-weight:600">არ არის</td>`;
+  if (!r.reg_count) {
+    if (r.cand_reg_id) {
+      return `<td><span style="color:#b45309;font-weight:600" title="სახელი და გვარი ემთხვევა — ნომერი და ფოსტა არა">სავარაუდო:</span> ` +
+        `${esc(r.cand_reg_name)}${r.cand_count > 1 ? ` <span class="td-date">(+${r.cand_count - 1})</span>` : ""}` +
+        `<div class="td-date">${esc(r.cand_reg_phone)}` +
+        `<button class="btn-reset-sm" style="height:22px;padding:0 8px;font-size:11px;margin-left:6px" onclick="csConfirmCand('${esc(r.id)}')">✓ ეს არის</button>` +
+        csLinkBtn(r, "სხვა") + `</div></td>`;
+    }
+    return `<td><span style="color:var(--danger);font-weight:600">არ არის</span>${csLinkBtn(r, "მიბმა")}</td>`;
+  }
   const progs = String(r.reg_programs || "").split(", ").map(p => CS_PROGRAM[p] || p).join(" + ");
-  const mail = r.reg_match === "email" ? ` <span title="ნაპოვნია ელ-ფოსტით — ტელეფონი არ ემთხვევა">✉</span>` : "";
-  return `<td>${esc(progs)}${mail}<div class="td-date">${esc(csWhen(r.reg_at).slice(0, 10))}</div></td>`;
+  return `<td style="cursor:pointer" onclick="openCsLink('${esc(r.id)}')" title="${esc(r.reg_name)}${r.reg_count > 1 ? " · " + r.reg_count + " ანკეტა" : ""}">` +
+    `${esc(progs)}${csHow(r.reg_match)}<div class="td-date">${esc(csWhen(r.reg_at).slice(0, 10))}</div></td>`;
 }
 // ლიდი: სტატუსი და აგენტი; დაჭერით ლიდის ბარათი იხსნება
 function csLeadCell(r) {
-  if (!r.lead_id) return `<td style="color:var(--text-dim)">—</td>`;
+  if (!r.lead_id) return `<td><span style="color:var(--text-dim)">—</span>${csLinkBtn(r, "მიბმა")}</td>`;
   return `<td style="cursor:pointer" onclick="openModal('${esc(r.lead_id)}')" title="${esc(r.lead_name)}">` +
-    `<span style="color:var(--blue);font-weight:600">${esc(r.lead_status) || "ლიდი"}</span>` +
+    `<span style="color:var(--blue);font-weight:600">${esc(r.lead_status) || "ლიდი"}</span>${csHow(r.lead_match)}` +
     (r.lead_agent ? `<div class="td-date">${esc(r.lead_agent)}</div>` : "") + `</td>`;
+}
+
+// ── ხელით მიბმა ──
+let csLinkUser = null, csSearchTimer = null;
+
+async function csSetLink(userId, regId, leadId) {
+  try {
+    const r = await authRpc("crm_console_link", { p_token: crmToken(), p_user_id: userId, p_registration_id: regId, p_lead_id: leadId });
+    const out = r.data || {};
+    if (r.missing || !out.ok) { alert(out.reason === "auth" ? "ამის უფლება არ გაქვთ." : "ვერ შეინახა" + (out.reason ? ` (${out.reason})` : "")); return false; }
+    await loadConsole();
+    return true;
+  } catch (e) { alert("ვერ შეინახა: " + e.message); return false; }
+}
+function csConfirmCand(userId) {
+  const r = csRows.find(x => x.id === userId);
+  if (!r || !r.cand_reg_id) return;
+  if (!confirm(`კონსოლი: ${r.name} · ${r.phone || ""}\nანკეტა: ${r.cand_reg_name} · ${r.cand_reg_phone || ""}\n\nერთი და იგივე ადამიანია?`)) return;
+  csSetLink(userId, r.cand_reg_id, null);
+}
+
+function openCsLink(userId) {
+  const r = csRows.find(x => x.id === userId);
+  if (!r) return;
+  csLinkUser = r;
+  document.getElementById("csLinkWho").textContent = `${r.name || "—"} · ${r.phone || ""}`;
+  const manual = String(r.reg_match || "").includes("manual") || r.lead_match === "manual";
+  document.getElementById("csLinkNow").innerHTML =
+    `ანკეტა: <b>${r.reg_count ? esc(r.reg_name) : "არ არის"}</b> · ლიდი: <b>${r.lead_id ? esc(r.lead_name || r.lead_id) : "არ არის"}</b>`;
+  document.getElementById("csLinkClear").style.display = manual ? "" : "none";
+  const q = document.getElementById("csLinkQ");
+  q.value = r.cand_reg_name || r.last_name || r.name || "";
+  document.getElementById("csLinkOverlay").classList.add("open");
+  csLinkSearch();
+  q.focus();
+}
+function closeCsLink() { document.getElementById("csLinkOverlay").classList.remove("open"); csLinkUser = null; }
+function csLinkSearchSoon() { clearTimeout(csSearchTimer); csSearchTimer = setTimeout(csLinkSearch, 300); }
+
+async function csLinkSearch() {
+  const box = document.getElementById("csLinkRes");
+  const q = document.getElementById("csLinkQ").value.trim();
+  const user = csLinkUser;
+  if (!user) return;
+  if (q.length < 3) { box.innerHTML = `<div class="td-date" style="padding:10px 0">ჩაწერეთ სახელი, გვარი, ტელეფონი ან პირადი ნომერი (მინ. 3 სიმბოლო; ნომრისთვის 4 ციფრი)</div>`; return; }
+  box.innerHTML = `<div class="td-date" style="padding:10px 0">ვეძებ…</div>`;
+  try {
+    const r = await authRpc("crm_console_search", { p_token: crmToken(), p_q: q });
+    if (csLinkUser !== user || document.getElementById("csLinkQ").value.trim() !== q) return;   // ძველი პასუხი
+    const out = r.data || {};
+    if (r.missing || !out.ok) { box.innerHTML = `<div style="color:var(--danger);padding:10px 0">⚠ ძიება ვერ მოხერხდა</div>`; return; }
+    const row = (main, sub, onclick) =>
+      `<div onclick="${onclick}" style="display:flex;justify-content:space-between;gap:12px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;margin-bottom:6px;cursor:pointer">` +
+      `<span style="font-weight:600">${main}</span><span class="td-date">${sub}</span></div>`;
+    const regs = (out.regs || []).map(x => row(esc(x.name) || "—",
+      `${esc(x.phone)} · ${esc(CS_PROGRAM[x.program] || x.program)} · ${esc(String(x.created_at || "").slice(0, 10))}`,
+      `csPickLink(${+x.id},null)`)).join("");
+    const leads = (out.leads || []).map(x => row(esc(x.name) || "—",
+      `${esc(x.phone)} · ${esc(x.status)}${x.assigned_to ? " · " + esc(x.assigned_to) : ""}`,
+      `csPickLink(null,'${esc(x.id)}')`)).join("");
+    const head = t => `<div class="tb-label" style="margin:10px 0 6px">${t}</div>`;
+    box.innerHTML = (regs ? head("ანკეტები") + regs : "") + (leads ? head("ლიდები") + leads : "")
+      || `<div class="td-date" style="padding:10px 0">არაფერი მოიძებნა</div>`;
+  } catch (e) { box.innerHTML = `<div style="color:var(--danger);padding:10px 0">⚠ ${esc(e.message)}</div>`; }
+}
+async function csPickLink(regId, leadId) {
+  const u = csLinkUser;
+  if (!u) return;
+  if (await csSetLink(u.id, regId, leadId)) closeCsLink();
+}
+async function csClearLink() {
+  const u = csLinkUser;
+  if (!u || !confirm("ხელით მიბმა მოიხსნება და ავტომატური დაბრუნდება. გავაგრძელო?")) return;
+  if (await csSetLink(u.id, null, null)) closeCsLink();
 }
 
 function csSortBy(key) {
@@ -6093,7 +6212,9 @@ function renderConsole() {
     || (lk === "full"      && r.reg_count && r.lead_id)
     || (lk === "noreg"     && !r.reg_count)
     || (lk === "noreg_rec" && !r.reg_count && r.recorded_seconds > 0)
-    || (lk === "nolead"    && !r.lead_id);
+    || (lk === "nolead"    && !r.lead_id)
+    || (lk === "cand"      && !r.reg_count && r.cand_reg_id)
+    || (lk === "manual"    && (String(r.reg_match || "").includes("manual") || r.lead_match === "manual"));
   let rows = csRows.filter(r =>
     (!st || r.status === st) && linkOk(r) &&
     (!q || r.name.toLowerCase().includes(q) || (r.gm_code || "").toLowerCase().includes(q)
@@ -6115,6 +6236,8 @@ function renderConsole() {
   document.getElementById("csAcc").textContent   = Math.round(rows.reduce((s, r) => s + r.accepted_seconds, 0) / 3600).toLocaleString("ka-GE");
   document.getElementById("csCount").textContent = rows.length > CS_MAX ? `${rows.length} (ნაჩვენებია პირველი ${CS_MAX})` : rows.length;
 
+  document.getElementById("csLinkSum").textContent = !csLinked ? "" :
+    `ანკეტით ${rows.filter(r => r.reg_count).length} · ლიდით ${rows.filter(r => r.lead_id).length} · სავარაუდო ${rows.filter(r => !r.reg_count && r.cand_reg_id).length}`;
   const cols = csCols();
   document.getElementById("csHead").innerHTML = cols.map(c =>
     `<th style="cursor:pointer;white-space:nowrap" onclick="csSortBy('${c.key}')">${c.h}${key === c.key ? (dir > 0 ? " ↑" : " ↓") : ""}</th>`).join("");
