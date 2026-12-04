@@ -623,6 +623,7 @@ tr.selected-row td{background:var(--blue-dim2)!important;}
       <button id="notifBtn" onclick="enableNotifications()" style="display:none;background:#fef3c7;color:#92400e;border:1.5px solid #fde68a;border-radius:8px;padding:7px 13px;font-family:'DM Sans',sans-serif;font-size:13px;font-weight:600;cursor:pointer;gap:6px;align-items:center;transition:.18s" title="შეტყობინებების ჩართვა">
         🔔 შეტყობინებები
       </button>
+      <button class="btn btn-outline" id="smsFreeBtn" onclick="openSms('phone')" style="display:none" title="SMS ნებისმიერ ნომერზე, ლიდის გარეშე">💬 SMS</button>
       <button class="btn btn-outline" onclick="refreshCurrent()">
         <svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 11-2.12-9.36L23 10"/></svg>განახლება
       </button>
@@ -1603,6 +1604,14 @@ tr.selected-row td{background:var(--blue-dim2)!important;}
       <button class="btn-cancel" style="padding:6px 12px" onclick="closeSms()">✕</button>
     </div>
     <div style="padding:18px 28px;overflow:auto">
+      <!-- ლიდის გარეშე, ცალკე ნომერზე -->
+      <div id="smsPhoneWrap" style="display:none;margin-bottom:12px">
+        <div style="display:flex;gap:8px">
+          <input class="d-input" id="smsPhone" type="tel" inputmode="tel" placeholder="ნომერი: 5XX XX XX XX" style="flex:1.2" oninput="smsPhoneHint()">
+          <input class="d-input" id="smsName" placeholder="სახელი (არ არის აუცილებელი)" style="flex:1">
+        </div>
+        <div id="smsPhoneHint" style="font-size:12px;color:var(--text-mid);margin-top:5px"></div>
+      </div>
       <div id="smsScopeWrap" style="display:none;margin-bottom:12px;font-size:13px">
         <label style="display:block;margin-bottom:6px;cursor:pointer"><input type="radio" name="smsScope" value="sel" checked onchange="smsCount()"> მონიშნულებს (<b id="smsSelN">0</b>)</label>
         <label style="display:block;cursor:pointer"><input type="radio" name="smsScope" value="all" onchange="smsCount()"> ყველა გაფილტრულს (<b id="smsAllN">0</b>)</label>
@@ -1907,6 +1916,8 @@ async function showDashboard() {
   // ლიდების ჩამოტვირთვა — ვინც გუნდის სტატისტიკას ხედავს, ისიც.
   // ორივე მიმართულებით, თორემ სხვისი სესიის შემდეგ ღილაკი დარჩება.
   document.getElementById("csvBtn").style.display = seesTeamStats() ? "" : "none";
+  // SMS ნებისმიერ ნომერზე — ყველას, ინფლუენსერის გარდა (ორივე მიმართულებით)
+  document.getElementById("smsFreeBtn").style.display = SESSION.role !== "influencer" ? "" : "none";
   // აქტივობის ჟურნალი — ვინც გუნდის სტატისტიკას ხედავს, ისიც.
   // ორივე მიმართულებით — თორემ სხვისი სესიის შემდეგ ჩანართი დარჩება.
   document.getElementById("logTabBtn").style.display = seesTeamStats() ? "" : "none";
@@ -4741,10 +4752,14 @@ async function openSms(mode) {
   const bulk = mode === "bulk";
   if (bulk && SESSION.role !== "admin") return;
   document.getElementById("smsScopeWrap").style.display = bulk ? "" : "none";
+  const free = mode === "phone";
+  document.getElementById("smsPhoneWrap").style.display = free ? "" : "none";
+  if (free) { document.getElementById("smsPhone").value = ""; document.getElementById("smsName").value = ""; smsPhoneHint(); }
   document.getElementById("smsSelN").textContent = selectedLeads.size;
   document.getElementById("smsAllN").textContent = totalLeads > SMS_BULK_CAP ? `${totalLeads} — პირველ ${SMS_BULK_CAP}-ს` : totalLeads;
   document.querySelector('input[name="smsScope"][value="sel"]').checked = true;
   document.getElementById("smsTo").textContent = bulk ? "მასობრივი გაგზავნა"
+    : free ? "ნებისმიერ ნომერზე — ლიდის გარეშე"
     : `${currentLead?.name || ""} · ${currentLead?.phone || ""}`;
   document.getElementById("smsAdminTpl").style.display = SESSION.role === "admin" ? "" : "none";
   document.getElementById("smsResult").innerHTML = "";
@@ -4752,17 +4767,27 @@ async function openSms(mode) {
   document.getElementById("smsSendBtn").disabled = false;
   document.getElementById("smsSendBtn").textContent = "გაგზავნა";
   document.getElementById("smsOverlay").classList.add("open");
+  if (free) document.getElementById("smsPhone").focus();
   smsCount();
   await Promise.all([smsLoadTpls(), smsHistory()]);
   smsPickTpl();
 }
 function closeSms() { document.getElementById("smsOverlay").classList.remove("open"); }
 
+// „599 12 34 56" / „+995 599…" → 9 ციფრი; მხოლოდ ქართული მობილური (5-ით)
+function smsPhone9(v) { const d = String(v || "").replace(/\D/g, "").replace(/^995/, ""); return /^5\d{8}$/.test(d) ? d : null; }
+function smsPhoneHint() {
+  const v = document.getElementById("smsPhone").value, d = smsPhone9(v);
+  document.getElementById("smsPhoneHint").innerHTML = !v.trim() ? "" : d
+    ? `✓ +995 ${d.slice(0,3)} ${d.slice(3,5)} ${d.slice(5,7)} ${d.slice(7)}` : `<span style="color:var(--danger)">ქართული მობილური: 9 ციფრი, 5-ით იწყება</span>`;
+}
+
 async function smsSend() {
   const msg = document.getElementById("smsText").value.trim();
   if (!msg) { alert("ტექსტი ცარიელია"); return; }
   const btn = document.getElementById("smsSendBtn");
   const out = document.getElementById("smsResult");
+  if (SMS_MODE === "phone") return smsSendPhone(msg);
   let ids;
   if (SMS_MODE === "lead") ids = [currentId];
   else if (document.querySelector('input[name="smsScope"]:checked')?.value === "all") {
@@ -4800,6 +4825,24 @@ async function smsSend() {
         : `<div style="color:var(--danger)">✕ ${esc(k)}${v > 1 ? `: ${v}` : ""}</div>`).join("");
   smsHistory();
   if (SMS_MODE === "bulk" && sent) clearSelection();
+}
+
+async function smsSendPhone(msg) {
+  const phone = smsPhone9(document.getElementById("smsPhone").value);
+  if (!phone) { alert("ნომერი ჩაწერე: 9 ციფრი, 5-ით იწყება"); return; }
+  const name = document.getElementById("smsName").value.trim();
+  const sample = msg.replace(/\{სახელი\}/g, name || "");
+  if (!confirm(`+995 ${phone}-ზე გაიგზავნება (${smsParts(msg).parts} SMS):\n\n${sample}\n\nგავაგზავნო?`)) return;
+  const btn = document.getElementById("smsSendBtn"), out = document.getElementById("smsResult");
+  btn.disabled = true; btn.textContent = "⏳";
+  try {
+    const j = await smsApi({ action: "send_phone", phone, name, msg });
+    const r = j.results?.[0] || {};
+    out.innerHTML = r.ok
+      ? `<div style="color:var(--success);font-weight:700">✓ გაიგზავნა${j.lead_id ? " — ნომერი CRM-შია, ლიდის ისტორიაშიც ჩაიწერა" : ""}</div>`
+      : `<div style="color:var(--danger)">✕ ${esc(r.reason || "ვერ გაიგზავნა")}</div>`;
+  } catch (e) { out.innerHTML = `<div style="color:var(--danger)">✕ ${esc(e.message)}</div>`; }
+  btn.disabled = false; btn.textContent = "გაგზავნა";
 }
 
 // ── REMINDERS ────────────────────────────

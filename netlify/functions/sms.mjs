@@ -6,6 +6,8 @@
 //
 // POST /api/sms  { token, action, ... }   token = CRM-ის სესია (crm_whoami)
 //   send            { ids:[lead_id…], msg }   ოპერატორი — მხოლოდ ერთი, თავისი ლიდი;
+//   send_phone      { phone, name?, msg }     ნებისმიერ ქართულ მობილურზე, ლიდის გარეშე (12-04);
+//                                             ნომერი ბაზაში თუ არის, ლიდის ისტორიაშიც ჩაიწერება
 //                                             ადმინი — 25-მდე ერთ მოთხოვნაზე (CRM ნაწილებად აგზავნის)
 //   template_save   { id?, title, body, auto_on? }  მხოლოდ ადმინი
 //   template_delete { id }                    მხოლოდ ადმინი
@@ -100,6 +102,36 @@ async function send(u, ids, msg) {
   return json({ ok: true, sent, failed: results.length - sent, results });
 }
 
+// ლიდის გარეშე, ცალკე ნომერზე. ყველა ოპერატორს შეუძლია (1 თეთრი; ხარჯი sms_log-ში ჩანს).
+async function sendPhone(u, b) {
+  const msg = String(b.msg || "").trim();
+  const num = msisdn(b.phone);
+  if (!num) return json({ ok: false, error: "ქართული მობილურის ნომერი ჩაწერე (5XX XX XX XX)" }, 400);
+  if (!msg) return json({ ok: false, error: "ტექსტი ცარიელია" }, 400);
+  if (msg.length > MAX_LEN) return json({ ok: false, error: `ტექსტი ძალიან გრძელია (${MAX_LEN}-მდე)` }, 400);
+
+  // ნომერი CRM-ში თუ არის — SMS მის ისტორიაშიც ჩანდეს
+  const p9 = num.slice(-9);
+  const found = await sbTable(`leads?select=id,name&phone=like.*${p9}&order=created_at.desc&limit=1`).catch(() => []);
+  const lead = (found || [])[0] || null;
+  const text = fill(msg, { name: String(b.name || "").trim() || lead?.name || "" });
+
+  const since = new Date(Date.now() - 10 * 60e3).toISOString();
+  const recent = await sbTable(`sms_log?select=id&ok=is.true&phone=eq.${num}&created_at=gte.${since}&msg=eq.${encodeURIComponent(text)}&limit=1`).catch(() => []);
+  if ((recent || []).length) return json({ ok: true, sent: 0, failed: 1, results: [{ ok: false, reason: SMS_DUP }] });
+
+  const r = await citynet(num, text);
+  const ok = r.code === "0000";
+  await sbTable("sms_log", { method: "POST", headers: { Prefer: "return=minimal" },
+    body: JSON.stringify({ lead_id: lead?.id || null, phone: num, msg: text, sent_by: u.username, code: r.code, message_id: r.id, ok }) })
+    .catch(e => console.log("sms_log:", e.message));
+  if (ok) await sbTable("activity_log", { method: "POST", headers: { Prefer: "return=minimal" },
+    body: JSON.stringify({ timestamp: nowStr(), username: u.username, display_name: u.display_name, action: "SMS",
+                           lead_id: lead?.id || null, detail: lead ? text : `+${num}: ${text}` }) }).catch(() => {});
+  return json({ ok: true, sent: ok ? 1 : 0, failed: ok ? 0 : 1, lead_id: lead?.id || null,
+                results: [{ ok, reason: ok ? null : r.text }] });
+}
+
 async function templateSave(u, b) {
   const title = String(b.title || "").trim().slice(0, 80);
   const body = String(b.body || "").trim().slice(0, MAX_LEN);
@@ -139,6 +171,7 @@ export default async (req) => {
 
   try {
     if (b.action === "send") return await send(u, b.ids, b.msg);
+    if (b.action === "send_phone") return await sendPhone(u, b);
     if (b.action === "template_save" || b.action === "template_delete") {
       if (u.role !== "admin") return json({ ok: false, error: "შაბლონებს მხოლოდ ადმინი ცვლის" }, 403);
       return b.action === "template_save" ? await templateSave(u, b) : await templateDelete(u, b);
