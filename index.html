@@ -1542,7 +1542,7 @@ tr.selected-row td{background:var(--blue-dim2)!important;}
                 <!-- სტანდარტულის მარაგი 2026-12-04-ს ამოიწურა: ძველი შეკვეთები რჩება, ახალი — მხოლოდ Ulanzi.
                      დაბრუნებისას: disabled მოხსენი და MO_SOLDOUT-დან ამოიღე -->
                 <option value="standard" disabled>სტანდარტული — მარაგი ამოიწურა</option>
-                <option value="ulanzi">Ulanzi 29₾</option>
+                <option value="ulanzi">Shift თავსამაგრი 29₾</option>
               </select>
             </div>
             <div class="d-field"><label class="d-label">ფასი (₾)</label><input type="number" class="d-input" id="dOrderPrice" min="0" step="1"></div>
@@ -2642,7 +2642,7 @@ function moPickAgent(k) {
 
 // ფასი ყოველთვის შეკვეთიდან იკითხება, არა აქაურ სიიდან — ტარიფის შეცვლის
 // შემდეგ ძველ შეკვეთას ის ფასი უნდა შერჩეს, რომლითაც მაშინ შეუკვეთეს.
-const MO_MODEL = { standard: "სტანდარტული", ulanzi: "Ulanzi" };
+const MO_MODEL = { standard: "სტანდარტული", ulanzi: "Shift" };   // ulanzi = „Shift თავსამაგრი" (12-04-დან ასე ჰქვია)
 
 function moRow(o) {
   const id = esc(String(o.id));
@@ -2759,7 +2759,7 @@ async function leadOrderSave() {
   const l = currentLead, forId = currentId;
   if (!l || !forId) return;
   const model   = document.getElementById("dOrderModel").value;
-  if (MO_SOLDOUT.has(model)) { alert("სტანდარტული სამაგრის მარაგი ამოიწურა — შეკვეთა მხოლოდ Ulanzi-ზე (29₾)."); return; }
+  if (MO_SOLDOUT.has(model)) { alert("სტანდარტული სამაგრის მარაგი ამოიწურა — შეკვეთა მხოლოდ Shift თავსამაგრზე (29₾)."); return; }
   const priceS  = document.getElementById("dOrderPrice").value.trim();
   const price   = Number(priceS);
   const address = document.getElementById("dOrderAddress").value.trim();
