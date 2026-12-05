@@ -164,7 +164,7 @@ select.mt-in.no_answer{color:#be123c;font-weight:700;}
 tr.mt-overdue td{background:#fff7ed;}
 .mt-by{font-size:10.5px;color:var(--text-dim);white-space:nowrap;}
 /* სამაგრის შეკვეთები — ყოველ სტატუსს თავისი ფერი აქვს (--c) */
-.mo-c-new{--c:#dc2626}.mo-c-called{--c:#2563eb}.mo-c-sent{--c:#d97706}.mo-c-delivered{--c:#16a34a}.mo-c-cancelled{--c:#78716c}.mo-c-open{--c:#7c3aed}.mo-c-all{--c:#1c1c1c}
+.mo-c-new{--c:#dc2626}.mo-c-no_answer{--c:#db2777}.mo-c-thinking{--c:#9333ea}.mo-c-callback{--c:#0891b2}.mo-c-booked{--c:#0d9488}.mo-c-called{--c:#2563eb}.mo-c-sent{--c:#d97706}.mo-c-delivered{--c:#16a34a}.mo-c-cancelled{--c:#78716c}.mo-c-open{--c:#7c3aed}.mo-c-all{--c:#1c1c1c}
 .mo-tabs{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:10px 16px;border-bottom:1px solid var(--border);}
 .mo-tab{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 6px 0 12px;border-radius:999px;border:1.5px solid var(--border);background:var(--surface);font-family:inherit;font-size:13px;font-weight:600;color:var(--text-mid);cursor:pointer;transition:border-color .15s,background .15s;}
 .mo-tab:hover{border-color:var(--c);}
@@ -2129,9 +2129,13 @@ async function probeMount() {
 // ბარათიდან, როცა ზარზე სამაგრს გაყიდის (source=crm). agent = ვის ეთვლება
 // შეკვეთა ბონუსისთვის (49-ე SQL): ოპერატორის გაფორმებულზე — ვინც გააფორმა,
 // საიტისაზე — ვინც პირველმა გადაიყვანა „ახალიდან".
-const MO_LABEL = { new: "🆕 ახალი", called: "📞 დავურეკე", sent: "📦 გაიგზავნა",
-                   delivered: "✅ ჩაბარდა", cancelled: "✖ გაუქმდა" };
-const MO_OPEN  = "(new,called,sent)";   // „მიმდინარე" — რაც ჯერ არ დასრულებულა
+// 12-05: დაემატა არ უპასუხა / ფიქრობს / გადარეკვა (თარიღით და შეტყობინებით) / დაიჯავშნა.
+// ბაზაში სტატუსზე შეზღუდვა არ არის — ახალი მნიშვნელობა SQL-ს არ სჭირდება.
+const MO_LABEL = { new: "🆕 ახალი", no_answer: "📵 არ უპასუხა", thinking: "🤔 ფიქრობს",
+                   callback: "🔔 გადარეკვა", booked: "📅 დაიჯავშნა", called: "📞 დავურეკე",
+                   sent: "📦 გაიგზავნა", delivered: "✅ ჩაბარდა", cancelled: "✖ გაუქმდა" };
+const MO_STATUSES = Object.keys(MO_LABEL);
+const MO_OPEN  = "(new,no_answer,thinking,callback,booked,called,sent)";   // „მიმდინარე" — რაც ჯერ არ დასრულებულა
 const MO_ROWS  = new Map();
 let MO_READY = null, MO_NEW = 0;
 
@@ -2158,6 +2162,17 @@ async function probeOrderReg() {
     MO_REG_READY = r.ok;
   } catch (e) { MO_REG_READY = false; }
   return MO_REG_READY;
+}
+// callback_at/callback_by 67-ე SQL-ით ემატება — მანამდე „გადარეკვა" თარიღის გარეშე მუშაობს
+let MO_CB_READY = null;
+async function probeOrderCallback() {
+  if (MO_CB_READY !== null) return MO_CB_READY;
+  try {
+    const r = await fetch(`${SB_URL}/rest/v1/mount_orders?select=callback_at,callback_by&limit=1`,
+      { headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` } });
+    MO_CB_READY = r.ok;
+  } catch (e) { MO_CB_READY = false; }
+  return MO_CB_READY;
 }
 const MO_PHONE = { ok: ["✅", "ტელეფონი გამოდგება"], maybe: ["🤔", "ტელეფონი დასაზუსტებელია"], no: ["❌", "ტელეფონი არ გამოდგება"] };
 // reg_note: „სფერო: … | სამუშაო: … | მობილური: … | წყარო: ig | link_in_bio" —
@@ -2267,12 +2282,13 @@ async function loadMountOrders() {
   }
   const ag = await probeOrderAgent();
   const rg = await probeOrderReg();
+  const cb = await probeOrderCallback();
   document.querySelectorAll(".mo-agent-only").forEach(e => e.style.display = ag ? "" : "none");
   document.querySelectorAll(".mo-courier-btn").forEach(e => e.style.display = seesTeamStats() ? "inline-flex" : "none");
 
   const f = document.getElementById("moFilter").value;
   const q = moQuery();
-  let p = `select=id,name,phone,address,status,note,handled_by,created_at,model,price${ag ? ",agent,source,lead_id" : ""}${rg ? ",reg_note,phone_ok" : ""}&order=created_at.desc&limit=100`;
+  let p = `select=id,name,phone,address,status,note,handled_by,created_at,model,price${ag ? ",agent,source,lead_id" : ""}${rg ? ",reg_note,phone_ok" : ""}${cb ? ",callback_at,callback_by" : ""}&order=created_at.desc&limit=100`;
   if (q)                p += `&or=${encodeURIComponent(q)}`;   // ძებნა ყველა სტატუსში — დასრულებულიც რომ იპოვოს
   else if (f === "open") p += `&status=in.${MO_OPEN}`;
   else if (f)           p += `&status=eq.${encodeURIComponent(f)}`;
@@ -2298,8 +2314,7 @@ function moAgentParam() {
 }
 
 // სტატუსის ღილაკები: რამდენია თითოში (პერიოდის, წყაროს და ოპერატორის ფილტრით)
-const MO_TABS = [["open", "⏳ მიმდინარე"], ["new", MO_LABEL.new], ["called", MO_LABEL.called], ["sent", MO_LABEL.sent],
-                 ["delivered", MO_LABEL.delivered], ["cancelled", MO_LABEL.cancelled], ["", "ყველა"]];
+const MO_TABS = [["open", "⏳ მიმდინარე"], ...MO_STATUSES.map(k => [k, MO_LABEL[k]]), ["", "ყველა"]];
 let MO_TAB_SEQ = 0, MO_TAB_N = null, MO_TAB_ROWS = [];
 async function moTabs(refetch = true) {
   const box = document.getElementById("moTabs");
@@ -2321,7 +2336,7 @@ async function moTabs(refetch = true) {
   box.innerHTML = MO_TABS.map(([k, label], i) => {
     const on = !searching && f === k;
     const hot = k === "new" && n.new > 0;
-    return (i === 1 || i === 6 ? `<span class="mo-sep"></span>` : "")
+    return (i === 1 || i === MO_TABS.length - 1 ? `<span class="mo-sep"></span>` : "")
       + `<button class="mo-tab mo-c-${k || "all"}${on ? " on" : ""}${hot ? " hot" : ""}" onclick="moPickTab('${k}')">${label} <b>${n[k] || 0}</b></button>`;
   }).join("") + (searching ? `<span class="mo-hint">🔍 ძებნა ყველა სტატუსში</span>` : "")
     + moModelLine(searching ? "" : f);
@@ -2346,7 +2361,7 @@ function moCourierKind(t) {
   if (/გზაშია|საწყობ|გაფორმებ|გატანილ|ხელმეორედ|ფილიალ|ასაღებ|ფიქსირდება|transit/i.test(t)) return "sent";
   return null;
 }
-const MO_RANK = { new: 0, called: 1, sent: 2, delivered: 3, cancelled: 3 };
+const MO_RANK = { new: 0, no_answer: 1, thinking: 1, callback: 1, booked: 1, called: 1, sent: 2, delivered: 3, cancelled: 3 };
 // Excel ნომერს ხშირად რიცხვად ინახავს: „551318121.0" — ბოლო „.0" ჯერ მოვაშოროთ
 const moP9 = v => {
   const m = String(v ?? "").trim().replace(/\.0+$/, "").replace(/[\s\-().+]/g, "").match(/(?:995)?(5\d{8})(?!\d)/);
@@ -2651,10 +2666,11 @@ function moRow(o) {
   return `<tr class="mo-row mo-c-${esc(o.status || "new")}">
     <td class="mo-when">${moWhen(o.created_at)}<small>#${id}</small>${moWait(o)}</td>
     <td><div class="mo-name">${esc(o.name)}</div>${moRegInfo(o)}</td>
-    <td class="mo-phone">${formatPhone(o.phone)}${copyBtn(o.phone)}</td>
+    <td class="mo-phone">${formatPhone(o.phone)}${copyBtn(o.phone)}
+      <button class="copy-btn" title="SMS ამ ნომერზე" onclick="moSms('${id}')">💬</button></td>
     <td><div class="mo-addr">${esc(o.address)}</div>${model}</td>
     <td><select class="mt-in mo-st mo-c-${esc(o.status || "new")}" onchange="moSave('${id}','status',this.value,this)">
-      ${opt("new")}${opt("called")}${opt("sent")}${opt("delivered")}${opt("cancelled")}</select></td>
+      ${MO_STATUSES.map(opt).join("")}</select>${moCbCell(o)}</td>
     <td><input type="text" class="mt-in mt-note" value="${esc(o.note || "")}" placeholder="კომენტარი…"
          onchange="moSave('${id}','note',this.value.trim(),this)"></td>
     <td class="mo-op mo-agent">${moOpCell(o)}</td>
@@ -2671,6 +2687,11 @@ async function moSave(id, field, value, el) {
   const old = row[field] ?? null;
   const body = { [field]: value || null, handled_by: SESSION.display_name || SESSION.username };
   if (field === "status" && !value) body.status = "new";   // სტატუსი ცარიელი ვერ იქნება
+  // გადარეკვა: ნაგულისხმევად 1 საათში; შეტყობინება იმას მოუვა, ვინც დანიშნა
+  if (field === "status" && value === "callback" && MO_CB_READY) {
+    if (!row.callback_at || new Date(row.callback_at) < new Date()) body.callback_at = new Date(Date.now() + 3600e3).toISOString();
+    body.callback_by = SESSION.display_name || SESSION.username;
+  }
 
   const ok = await sbPatch("mount_orders", `id=eq.${encodeURIComponent(id)}`, body);
   el.classList.remove("ok", "err"); void el.offsetWidth;
@@ -2698,9 +2719,65 @@ async function moSave(id, field, value, el) {
     if (w && row.status !== "new") w.remove();
     const ag = tr.querySelector(".mo-agent");
     if (ag) ag.innerHTML = moOpCell(row);
+    const cbw = tr.querySelector(".mo-cb-wrap");
+    if (field === "status" && cbw) {
+      cbw.outerHTML = moCbCell(row);
+      if (row.status === "callback") tr.querySelector(".mo-cb")?.focus();
+    }
   }
   ordersBadge();
   if (field === "status") { moTabs(); if (MO_AGENT_READY) moSummary(); }
+}
+
+// ─── გადარეკვა: თარიღი/დრო + შეტყობინება ──────────────────────────────────
+// datetime-local ბრაუზერის დროით მუშაობს (ოპერატორები საქართველოში არიან)
+const moLocal = iso => { if (!iso) return ""; const d = new Date(iso); return new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); };
+function moCbCell(o) {
+  if (o.status !== "callback" || !MO_CB_READY) return `<span class="mo-cb-wrap"></span>`;
+  const due = o.callback_at && new Date(o.callback_at) <= new Date();
+  return `<span class="mo-cb-wrap" style="display:block;margin-top:5px">
+    <input type="datetime-local" class="mt-in mo-cb" value="${moLocal(o.callback_at)}" style="width:100%;${due ? "border-color:#dc2626;color:#dc2626;font-weight:700" : ""}"
+      title="როდის გადავრეკო — ამ დროს შეტყობინება მოგივა" onchange="moSaveCb('${esc(String(o.id))}',this)">
+    ${due ? `<small style="color:#dc2626;font-weight:700">⏰ დროა დარეკვის</small>` : o.callback_by ? `<small style="color:var(--text-dim)">${esc(o.callback_by)}</small>` : ""}</span>`;
+}
+async function moSaveCb(id, el) {
+  if (!el.value) return;
+  const row = MO_ROWS.get(id) || {};
+  const at = new Date(el.value).toISOString();
+  const by = SESSION.display_name || SESSION.username;
+  const ok = await sbPatch("mount_orders", `id=eq.${encodeURIComponent(id)}`, { callback_at: at, callback_by: by, handled_by: by });
+  el.classList.remove("ok", "err"); void el.offsetWidth; el.classList.add(ok ? "ok" : "err");
+  if (!ok) return;
+  Object.assign(row, { callback_at: at, callback_by: by, handled_by: by });
+  MO_ROWS.set(id, row);
+  const w = el.closest(".mo-cb-wrap"); if (w) w.outerHTML = moCbCell(row);
+  sbPost("activity_log", { timestamp: nowStr(), username: SESSION.username, display_name: SESSION.display_name,
+    action: "შეკვეთა", lead_id: row.lead_id || null,
+    detail: `შეკვეთა #${id}${row.name ? " (" + row.name + ")" : ""} · გადარეკვა: ${el.value.replace("T", " ")}` });
+  ordersBadge();
+}
+// ჩემი დასარეკი შეკვეთები: ბეჯი + ბრაუზერის შეტყობინება (თითოზე ერთხელ)
+async function moDueCallbacks() {
+  if (!SESSION || SESSION.role === "influencer" || !(await probeOrderCallback())) return 0;
+  const me = encodeURIComponent(SESSION.display_name || SESSION.username);
+  const soon = new Date(Date.now() + 5 * 6e4).toISOString();
+  const { data } = await sbGet("mount_orders", `select=id,name,phone,callback_at,note&status=eq.callback&callback_by=eq.${me}&callback_at=lte.${encodeURIComponent(soon)}&order=callback_at&limit=50`);
+  for (const o of data || []) {
+    const key = `sx_notif_mo_${o.id}_${o.callback_at}`;
+    if (localStorage.getItem(key)) continue;
+    pushNotif(`🔔 გადასარეკი შეკვეთა: ${o.name || ""}`, `📞 ${formatPhone(o.phone)}${o.note ? "  •  " + o.note : ""}`, `mo_cb_${o.id}`);
+    localStorage.setItem(key, "1");
+  }
+  return (data || []).length;
+}
+// SMS შეკვეთის ნომერზე — იგივე ფანჯარა, ნომერი და სახელი უკვე ჩაწერილია
+async function moSms(id) {
+  const o = MO_ROWS.get(String(id)); if (!o) return;
+  await openSms("phone");
+  document.getElementById("smsPhone").value = o.phone || "";
+  document.getElementById("smsName").value = String(o.name || "").trim().split(/\s+/)[0] || "";
+  document.getElementById("smsTo").textContent = `შეკვეთა #${o.id} · ${o.name || ""}`;
+  smsPhoneHint();
 }
 
 function moAgentCell(o) {
@@ -2820,11 +2897,11 @@ function mountSetBadge(retNew, overdue) {
 // „სამაგრის შეკვეთები" ჩანართის წითელი ციფრი — რამდენი შეკვეთაა ჯერ შეუხები
 async function ordersBadge() {
   if (!SESSION || SESSION.role === "influencer") return;
-  const n = await moNewCount();
+  const [n, cb] = await Promise.all([moNewCount(), moDueCallbacks().catch(() => 0)]);
   const b = document.getElementById("ordersNavBadge");
   if (!b) return;
-  b.textContent = n; b.style.display = n ? "" : "none";
-  b.title = `${n} ახალი შეკვეთა საიტიდან`;
+  b.textContent = n + cb; b.style.display = n + cb ? "" : "none";
+  b.title = `${n} ახალი შეკვეთა` + (cb ? ` · ${cb} შენი გადასარეკი` : "");
 }
 // ახალი შეკვეთა გვერდის გადატვირთვის გარეშეც უნდა გამოჩნდეს
 setInterval(() => { if (document.visibilityState === "visible") ordersBadge(); }, 2 * 60 * 1000);
