@@ -36,7 +36,7 @@ async function whoami(token) {
   } catch { return null; }
 }
 
-async function send(u, ids, msg) {
+async function send(u, ids, msg, label) {
   const admin = u.role === "admin";
   ids = [...new Set((ids || []).map(String))].filter(Boolean);
   msg = String(msg || "").trim();
@@ -85,8 +85,9 @@ async function send(u, ids, msg) {
       if (FATAL.has(r.code)) stop = true;
       results.push({ id: l.id, ok, reason: ok ? null : r.text });
       logRows.push({ lead_id: l.id, phone: num, msg: text, sent_by: u.username, code: r.code, message_id: r.id, ok });
+      // SMS ოპერატორის კომენტარად ითვლება და ლიდის ისტორიაში ჩანს (12-05)
       if (ok) actRows.push({ timestamp: nowStr(), username: u.username, display_name: u.display_name,
-                             action: "SMS", lead_id: l.id, detail: text });
+                             action: "კომენტარი", lead_id: l.id, detail: smsNote(label, text) });
     }));
     // ბალანსი/ლიმიტი ამოიწურა — დანარჩენს აზრი აღარ აქვს
     if (stop) {
@@ -103,6 +104,9 @@ async function send(u, ids, msg) {
 }
 
 // ლიდის გარეშე, ცალკე ნომერზე. ყველა ოპერატორს შეუძლია (1 თეთრი; ხარჯი sms_log-ში ჩანს).
+// „💬 SMS: …" ან, სტატუსის ცვლილებისას, „📵 არ უპასუხა — SMS: …"
+const smsNote = (label, text) => `${label ? String(label).slice(0, 60) + " — " : "💬 "}SMS: ${text}`;
+
 async function sendPhone(u, b) {
   const msg = String(b.msg || "").trim();
   const num = msisdn(b.phone);
@@ -126,8 +130,9 @@ async function sendPhone(u, b) {
     body: JSON.stringify({ lead_id: lead?.id || null, phone: num, msg: text, sent_by: u.username, code: r.code, message_id: r.id, ok }) })
     .catch(e => console.log("sms_log:", e.message));
   if (ok) await sbTable("activity_log", { method: "POST", headers: { Prefer: "return=minimal" },
-    body: JSON.stringify({ timestamp: nowStr(), username: u.username, display_name: u.display_name, action: "SMS",
-                           lead_id: lead?.id || null, detail: lead ? text : `+${num}: ${text}` }) }).catch(() => {});
+    body: JSON.stringify({ timestamp: nowStr(), username: u.username, display_name: u.display_name,
+                           action: lead ? "კომენტარი" : "SMS", lead_id: lead?.id || null,
+                           detail: lead ? smsNote(b.label, text) : `+${num}: ${text}` }) }).catch(() => {});
   return json({ ok: true, sent: ok ? 1 : 0, failed: ok ? 0 : 1, lead_id: lead?.id || null,
                 results: [{ ok, reason: ok ? null : r.text }] });
 }
@@ -170,7 +175,7 @@ export default async (req) => {
   if (u.role === "influencer") return json({ ok: false, error: "უფლება არ გაქვთ" }, 403);
 
   try {
-    if (b.action === "send") return await send(u, b.ids, b.msg);
+    if (b.action === "send") return await send(u, b.ids, b.msg, b.label);
     if (b.action === "send_phone") return await sendPhone(u, b);
     if (b.action === "template_save" || b.action === "template_delete") {
       if (u.role !== "admin") return json({ ok: false, error: "შაბლონებს მხოლოდ ადმინი ცვლის" }, 403);

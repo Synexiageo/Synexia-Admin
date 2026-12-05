@@ -2727,6 +2727,22 @@ async function moSave(id, field, value, el) {
   }
   ordersBadge();
   if (field === "status") { moTabs(); if (MO_AGENT_READY) moSummary(); }
+  if (field === "status" && value === "no_answer" && old !== "no_answer") moNoAnswer(id, el);
+}
+
+// „არ უპასუხა" შეკვეთაზე: SMS (შაბლონი „შეკვეთა: არ უპასუხა") და კომენტარი შეკვეთის ველში
+async function moNoAnswer(id, el) {
+  const row = MO_ROWS.get(id) || {};
+  const res = await noAnswerAuto({ phone: row.phone, name: String(row.name || "").trim().split(/\s+/)[0] || "",
+                                   status: "შეკვეთა: არ უპასუხა", label: "📵 შეკვეთა: არ უპასუხა", noLeadComment: true });
+  await moAppendNote(id, res.note, el.closest("tr"));
+}
+async function moAppendNote(id, text, tr) {
+  const row = MO_ROWS.get(id) || {};
+  const note = [row.note, text].filter(Boolean).join(" · ").slice(0, 500);
+  if (!(await sbPatch("mount_orders", `id=eq.${encodeURIComponent(id)}`, { note }))) return;
+  row.note = note; MO_ROWS.set(id, row);
+  const inp = tr?.querySelector(".mt-note"); if (inp) inp.value = note;
 }
 
 // ─── გადარეკვა: თარიღი/დრო + შეტყობინება ──────────────────────────────────
@@ -2774,6 +2790,7 @@ async function moDueCallbacks() {
 async function moSms(id) {
   const o = MO_ROWS.get(String(id)); if (!o) return;
   await openSms("phone");
+  SMS_ORDER = String(id);
   document.getElementById("smsPhone").value = o.phone || "";
   document.getElementById("smsName").value = String(o.name || "").trim().split(/\s+/)[0] || "";
   document.getElementById("smsTo").textContent = `შეკვეთა #${o.id} · ${o.name || ""}`;
@@ -4468,6 +4485,11 @@ async function saveAll() {
       }
     }
 
+    // „არ უპასუხა"-ზე: SMS (თუ შაბლონი ჩართულია) და კომენტარი — თავისით (12-05)
+    if (oldStatus !== status && realStatus === status && NO_ANSWER_ST.includes(status)) {
+      noAnswerAuto({ leadId: savedId, status, label: `📵 ${status}` });
+    }
+
     const changes = [];
     if (name && name !== (savedLead?.name||"")) changes.push("სახელი: "+savedLead?.name+" → "+name);
     if (oldStatus !== status) changes.push(realStatus === status
@@ -4770,10 +4792,12 @@ function smsPickTpl() {
     const when = t.auto_status === "შეკვეთა" ? "ახალ სამაგრის შეკვეთაზე (2 წუთში)"
       : t.auto_status === "New Lead" ? "ახალ ლიდზე (10 წუთში, თუ ჯერ ისევ New Lead-ია)"
       : t.auto_status === "Phone Model Issue" ? "ახალ ლიდზე, რომლის ტელეფონიც არ ერგება"
-      : `„${t.auto_status}"-ზე — ამჟამად არ იგზავნება, მხოლოდ ახალ ლიდზე და შეკვეთაზე მუშაობს`;
+      : NO_ANSWER_ST.includes(t.auto_status) || t.auto_status === "შეკვეთა: არ უპასუხა"
+        ? `როცა ოპერატორი „${t.auto_status.replace("შეკვეთა: ", "")}"-ზე გადაიყვანს ${t.auto_status.startsWith("შეკვეთა") ? "შეკვეთას" : "ლიდს (ბარათიდან, სათითაოდ)"} — კომენტარიც თავისით იწერება`
+        : `„${t.auto_status}"-ზე — ამჟამად არ იგზავნება, მხოლოდ ახალ ლიდზე და შეკვეთაზე მუშაობს`;
     document.getElementById("smsAutoInfo").textContent =
       `⚙ იგზავნება ${when}` + (t.auto_segment === "home" ? " (დიასახლისი და minute)" : "") +
-      ". New Lead-ში ხელით გადატანაზე არ იგზავნება. 10:00–21:00.";
+      (t.auto_status === "New Lead" ? ". New Lead-ში ხელით გადატანაზე არ იგზავნება." : ".") + " მხოლოდ დღისით, 21:00-მდე.";
     document.getElementById("smsAutoOn").checked = !!t.auto_on;
   }
   smsCount();
@@ -4849,7 +4873,38 @@ async function openSms(mode) {
   await Promise.all([smsLoadTpls(), smsHistory()]);
   smsPickTpl();
 }
-function closeSms() { document.getElementById("smsOverlay").classList.remove("open"); }
+function closeSms() { document.getElementById("smsOverlay").classList.remove("open"); SMS_ORDER = null; }
+let SMS_ORDER = null;   // SMS შეკვეთიდან გაიხსნა — გაგზავნილი ტექსტი შეკვეთის კომენტარშიც ჩაიწეროს
+
+// ─── „არ უპასუხა" — SMS და კომენტარი თავისით ────────────────────────────
+// ოპერატორის მოვალეობაა ყველა ლიდს კომენტარი ჰქონდეს; „არ უპასუხა"-ზე ამას CRM აკეთებს.
+// მხოლოდ ერთეულ შენახვაზე (ლიდის ბარათი / შეკვეთის სტატუსი) — მასობრივ ცვლილებაზე არა.
+// SMS-ის ჩართვა/გამორთვა: შაბლონის „ავტომატური გაგზავნა" (auto_status = სტატუსი).
+const NO_ANSWER_ST = ["არ უპასუხა 1", "არ უპასუხა 2"];
+const fmtHM = () => new Date(Date.now() + 4 * 3600e3).toISOString().slice(5, 16).replace("T", " ");
+async function noAnswerAuto({ leadId, phone, name, status, label, noLeadComment }) {
+  let why = "";
+  try {
+    const h = new Date(Date.now() + 4 * 3600e3).getUTCHours();
+    const { data } = await sbGet("sms_templates", `select=body,auto_on&auto_status=eq.${encodeURIComponent(status)}&limit=1`);
+    const tpl = (data || [])[0];
+    if (!tpl || !tpl.auto_on) why = "SMS გამორთულია";
+    else if (h < 9 || h >= 21) why = "SMS არ გაიგზავნა — 21:00-ის შემდეგ";
+    else if (!crmToken()) why = "SMS ვერ გაიგზავნა — ხელახლა შესვლაა საჭირო";
+    else {
+      const j = leadId ? await smsApi({ action: "send", ids: [leadId], msg: tpl.body, label })
+                       : await smsApi({ action: "send_phone", phone, name, msg: tpl.body, label });
+      const r = (j.results || [])[0] || {};
+      if (r.ok) return { sent: true, note: `📵 არ უპასუხა — SMS გაეგზავნა ${fmtHM()}` };   // კომენტარი სერვერმა დაწერა
+      why = `SMS ვერ გაიგზავნა: ${r.reason || "უცნობი მიზეზი"}`;
+    }
+  } catch (e) { why = `SMS ვერ გაიგზავნა: ${e.message}`; }
+  const note = `📵 არ უპასუხა${why ? " (" + why + ")" : ""} ${fmtHM()}`;
+  if (leadId && !noLeadComment)
+    await sbPost("activity_log", { timestamp: nowStr(), username: SESSION.username, display_name: SESSION.display_name,
+      action: "კომენტარი", lead_id: leadId, detail: note });
+  return { sent: false, note };
+}
 
 // „599 12 34 56" / „+995 599…" → 9 ციფრი; მხოლოდ ქართული მობილური (5-ით)
 function smsPhone9(v) { const d = String(v || "").replace(/\D/g, "").replace(/^995/, ""); return /^5\d{8}$/.test(d) ? d : null; }
@@ -4901,6 +4956,11 @@ async function smsSend() {
         ? `<div style="color:var(--warning,#f59e0b);font-weight:600">ℹ ${esc(k)}${v > 1 ? `: ${v}` : ""}</div>`
         : `<div style="color:var(--danger)">✕ ${esc(k)}${v > 1 ? `: ${v}` : ""}</div>`).join("");
   smsHistory();
+  // გაგზავნილი SMS ლიდის ისტორიაში კომენტარად ჩანს — ბარათი განახლდეს
+  if (SMS_MODE === "lead" && sent && currentId) {
+    const { data: hist } = await sbGet("activity_log", `lead_id=eq.${encodeURIComponent(currentId)}&order=created_at.desc&limit=50&select=*`);
+    renderHistory(hist);
+  }
   if (SMS_MODE === "bulk" && sent) clearSelection();
 }
 
@@ -4915,6 +4975,8 @@ async function smsSendPhone(msg) {
   try {
     const j = await smsApi({ action: "send_phone", phone, name, msg });
     const r = j.results?.[0] || {};
+    if (r.ok && SMS_ORDER) moAppendNote(SMS_ORDER, `💬 SMS ${fmtHM()}: ${msg.replace(/\{სახელი\}/g, name || "").slice(0, 80)}`,
+      [...document.querySelectorAll("#moBody tr")].find(t => t.innerHTML.includes(`moSms('${SMS_ORDER}')`)));
     out.innerHTML = r.ok
       ? `<div style="color:var(--success);font-weight:700">✓ გაიგზავნა${j.lead_id ? " — ნომერი CRM-შია, ლიდის ისტორიაშიც ჩაიწერა" : ""}</div>`
       : `<div style="color:var(--danger)">✕ ${esc(r.reason || "ვერ გაიგზავნა")}</div>`;
